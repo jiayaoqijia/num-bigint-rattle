@@ -1,0 +1,62 @@
+-- Copyright 2026 The num-bigint-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Sums, differences, products and quotients.
+from RattleGenerated.Prelude use ThisTarget
+mod Arithmetic {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.digits.specs.Lemmas.Values use value-one, value_none
+use Rattle.num_bigint.crate.needs {𝓁} as needs
+from Rattle.num_bigint.specs use IsTrimmed, value
+from native.Bool use eqb, ltb, ltb-eq-false_iff
+from native.List use length
+from std.Bool use Bool, false
+from std.Logic use inl, inr, ◌↔◌
+from std.List use List
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub arithmetic-impl-BigUint-add_digit-returns : needs.arithmetic-impl-BigUint-add_digit-returns-goal
+arithmetic-impl-BigUint-add_digit-returns known =
+    known.end-self ∙ known.add_to.ensures.value.2
+        ∙ ap (λ it. value known.fields_of-self.digits + it) (value-one known.args.other)
+    ∙ ap (λ it. it + known.args.other) (sym known.fields_of-self.is)
+
+-- A digit that can be taken away.
+fits_in : {n digit : ℕ} {is : Bool} → is ≡ ltb n digit → is ≡ false → digit ≤ n
+fits_in {n} {digit} said off = go (ltb-eq-false_iff n digit) (sym said ∙ off)
+  where
+    go : (ltb n digit ≡ false) ↔ (digit ≤ n) → ltb n digit ≡ false → digit ≤ n
+    go both is = both.0 is
+
+pub arithmetic-impl-BigUint-subtract_digit-subtract_from-requires-clause-enough :
+    needs.arithmetic-impl-BigUint-subtract_digit-subtract_from-requires-clause-enough-goal
+arithmetic-impl-BigUint-subtract_digit-subtract_from-requires-clause-enough known =
+    omega only (value-one known.args.other, known.fields_of-self.is,
+      fits_in known.assert!is_below.ensures.value known.assert!if-not-is_below.is)
+
+pub arithmetic-impl-BigUint-subtract_digit-returns : needs.arithmetic-impl-BigUint-subtract_digit-returns-goal
+arithmetic-impl-BigUint-subtract_digit-returns known =
+    (fits_in known.assert!is_below.ensures.value known.assert!if-not-is_below.is,
+      known.end-self ∙ elim known.if-other-gt0.branch [
+        inl way ↦
+          ap value way.self-digits-is ∙ way.subtract_from.ensures.value.2
+          ∙ ap (λ it. value known.fields_of-self.digits - it) (value-one known.args.other)
+          ∙ ap (λ it. it - known.args.other) (sym known.fields_of-self.is)
+      | inr way ↦
+          ap value way.self-digits-is ∙ sym known.fields_of-self.is
+          ∙ omega only (way.if-other-gt0.is)
+      ])
+
+-- A number that isn't 0 has a digit.
+some_digit : (xs : List ℕ) → eqb (value xs) 0 ≡ false → 0 < length xs
+some_digit xs other = grind only (other, value_none xs)
+
+pub arithmetic-impl-BigUint-div_rem-div_rem-quotient-requires-clause-unnamed-2 :
+    needs.arithmetic-impl-BigUint-div_rem-div_rem-quotient-requires-clause-unnamed-2-goal
+arithmetic-impl-BigUint-div_rem-div_rem-quotient-requires-clause-unnamed-2 known =
+    let xs = known.fields_of-other.digits in
+    let trimmed = known.invariant_of-other.is_number.1 in
+    let more = some_digit xs (subst (λ it. eqb it 0 ≡ false) known.fields_of-other.is
+      (sym known.assert!is_zero.ensures.value ∙ known.assert!if-not-is_zero.is)) in
+    subst (λ it. (0 < length it) × IsTrimmed it) (sym known.deref-2.ensures.value) (more, trimmed)

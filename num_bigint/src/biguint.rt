@@ -1,0 +1,225 @@
+// Copyright 2026 The num-bigint-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A natural number, and its digits, bytes and bits.
+
+use std::marker::Model;
+
+ghost { from native.List use get_or };
+
+/// A natural number. Its digits in base 2^64 have no zeros at the top.
+pub struct BigUint {
+    pub(crate) digits: Vec<u64>,
+
+    ghost is_number: { specs.AreDigits digits × specs.IsTrimmed digits },
+}
+
+impl Model for BigUint {
+    ghost Value = { ℕ };
+    ghost BigUint = { λ digits. specs.value digits };
+}
+
+impl Drop for BigUint {
+    fn drop(&mut self);
+}
+
+impl BigUint {
+    /// 0
+    pub const ZERO: BigUint = BigUint { digits: Vec::new() };
+
+    /// 0
+    #[inline]
+    pub fn zero() -> BigUint
+        ensures { result ≡ 0 }
+    {
+        BigUint { digits: Vec::new() }
+    }
+
+    /// 1
+    #[inline]
+    pub fn one() -> BigUint
+        ensures { result ≡ 1 }
+    {
+        BigUint::of_digit(1)
+    }
+
+    /// A number below 2^64.
+    #[inline]
+    pub(crate) fn of_digit(digit: u64) -> BigUint
+        ensures { result ≡ digit }
+    {
+        let mut digits = vec![digit];
+        digits::trim(&mut digits);
+        BigUint { digits }
+    }
+
+    #[inline]
+    pub fn is_zero(&self) -> bool
+        ensures { result ≡ eqb self.now 0 }
+    {
+        self.digits.is_empty()
+    }
+
+    #[inline]
+    pub fn is_one(&self) -> bool
+        ensures { result ≡ eqb self.now 1 }
+    {
+        self.digits.len() == 1 && self.digits[0] == 1
+    }
+
+    #[inline]
+    pub fn set_zero(&mut self)
+        ensures { self.new ≡ 0 }
+    {
+        *self = BigUint::zero();
+    }
+
+    #[inline]
+    pub fn set_one(&mut self)
+        ensures { self.new ≡ 1 }
+    {
+        *self = BigUint::one();
+    }
+
+    // ---- Digits in base 2^32
+
+    /// The number with these digits in base 2^32, the lowest first.
+    pub fn new(digits: Vec<u32>) -> BigUint
+        ensures { result ≡ specs.lowest_first (2 ^ 32) digits }
+    {
+        BigUint::from_slice(&digits)
+    }
+
+    /// The number with these digits in base 2^32, the lowest first.
+    pub fn from_slice(slice: &[u32]) -> BigUint
+        ensures { result ≡ specs.lowest_first (2 ^ 32) slice.now }
+    {
+        BigUint { digits: digits::of_halves(slice) }
+    }
+
+    /// Gives the number these digits in base 2^32, the lowest first.
+    pub fn assign_from_slice(&mut self, slice: &[u32])
+        ensures { self.new ≡ specs.lowest_first (2 ^ 32) slice.now }
+    {
+        *self = BigUint::from_slice(slice);
+    }
+
+    /// The digits in base 2^32, the lowest first, with no zeros at the top. 0 has none.
+    pub fn to_u32_digits(&self) -> Vec<u32>
+        ensures { specs.IsTrimmed result × (specs.lowest_first (2 ^ 32) result ≡ self.now) }
+    {
+        digits::to_halves(&self.digits)
+    }
+
+    /// The digits in base 2^64, the lowest first, with no zeros at the top. 0 has none.
+    pub fn to_u64_digits(&self) -> Vec<u64>
+        ensures { specs.IsTrimmed result × (specs.lowest_first (2 ^ 64) result ≡ self.now) }
+    {
+        self.digits.clone()
+    }
+
+    // ---- Bytes
+
+    /// The number with these bytes, the lowest first. No bytes make 0.
+    pub fn from_bytes_le(bytes: &[u8]) -> BigUint
+        ensures { result ≡ specs.lowest_first 256 bytes.now }
+    {
+        BigUint { digits: digits::of_bytes(bytes) }
+    }
+
+    /// The number with these bytes, the highest first. No bytes make 0.
+    pub fn from_bytes_be(bytes: &[u8]) -> BigUint
+        ensures { result ≡ specs.highest_first 256 bytes.now }
+    {
+        let mut turned = bytes.to_vec();
+        turned.reverse();
+        BigUint::from_bytes_le(&turned)
+    }
+
+    /// The bytes, the lowest first, with no zeros at the top. 0 is one zero.
+    pub fn to_bytes_le(&self) -> Vec<u8>
+        ensures { specs.IsLowestFirst 256 result self.now }
+    {
+        let mut bytes = digits::to_bytes(&self.digits);
+        if bytes.is_empty() {
+            bytes.push(0);
+        }
+        bytes
+    }
+
+    /// The bytes, the highest first, with no zeros at the top. 0 is one zero.
+    pub fn to_bytes_be(&self) -> Vec<u8>
+        ensures { specs.IsHighestFirst 256 result self.now }
+    {
+        let mut bytes = self.to_bytes_le();
+        bytes.reverse();
+        bytes
+    }
+
+    // ---- Bits
+
+    /// How many bits it takes to write the number. 0 takes none.
+    #[inline]
+    pub fn bits(&self) -> u64
+        ensures { specs.IsWidth result self.now }
+    {
+        digits::width(&self.digits)
+    }
+
+    /// How many bits are 1.
+    pub fn count_ones(&self) -> u64
+        ensures { result ≡ specs.ones self.now }
+    {
+        digits::count_ones(&self.digits)
+    }
+
+    /// How many zeros stand below the lowest 1. 0 has no 1.
+    pub fn trailing_zeros(&self) -> Option<u64>
+        ensures { specs.bits.IsLowestOne result self.now }
+    {
+        digits::lowest_one(&self.digits)
+    }
+
+    /// How many ones stand below the lowest 0.
+    pub fn trailing_ones(&self) -> u64
+        ensures { specs.IsLowestZero result self.now }
+    {
+        let bits = self.bits();
+        let mut count = 0;
+        while count < bits && self.bit(count) {
+            count += 1;
+        }
+        count
+    }
+
+    /// Whether the bit that counts 2^`bit` is 1.
+    #[inline]
+    pub fn bit(&self, bit: u64) -> bool
+        ensures { result ≡ specs.test_bit self.now bit }
+    {
+        digits::has_bit(&self.digits, bit)
+    }
+
+    /// Makes the bit that counts 2^`bit` a 1 or a 0. No other bit changes.
+    pub fn set_bit(&mut self, bit: u64, value: bool)
+        ensures {
+            self.new + cond (specs.test_bit self.old bit) (2 ^ bit) 0 ≡ self.old + cond value (2 ^ bit) 0
+        }
+    {
+        digits::set_bit(&mut self.digits, bit, value);
+    }
+
+    #[inline]
+    pub fn is_even(&self) -> bool
+        ensures { result ≡ eqb (self.now % 2) 0 }
+    {
+        !self.is_odd()
+    }
+
+    #[inline]
+    pub fn is_odd(&self) -> bool
+        ensures { result ≡ eqb (self.now % 2) 1 }
+    {
+        self.bit(0)
+    }
+}

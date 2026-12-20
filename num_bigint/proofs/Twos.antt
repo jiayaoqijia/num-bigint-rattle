@@ -1,0 +1,111 @@
+-- Copyright 2026 The num-bigint-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The bits of integers, in two's complement.
+from RattleGenerated.Prelude use ThisTarget
+mod Twos {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_xor, ℕ, ◌^◌
+from Rattle.num_bigint.specs use has_bit, of_bits
+from Rattle.num_bigint.specs.Lemmas.Twos use both, either, kept, one_of, stand, turned_to
+use Rattle.num_bigint.crate.needs {𝓁} as needs
+from native.Bool use eqb
+from std.Bool use beq, cond, not
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub signed-impl-BigInt-and-returns : needs.signed-impl-BigInt-and-returns-goal
+signed-impl-BigInt-and-returns known =
+    let s = known.fields_of-self.is_negative in
+    let m = known.fields_of-self.magnitude in
+    let is = known.fields_of-self.is in
+    let t = known.fields_of-other.is_negative in
+    let n = known.fields_of-other.magnitude in
+    let js = known.fields_of-other.is in
+    let a = known.bits_below.result in
+    let b = known.bits_below-2.result in
+    both s t a b (stand s m is known.invariant_of-self.one_zero known.bits_below.ensures.value)
+      (stand t n js known.invariant_of-other.one_zero known.bits_below-2.ensures.value)
+      (elim known.if.branch [
+          inl way ↦ way.value-is ∙ elim way.if-then.branch [
+              inl it ↦
+                grind_qf only (way.if.is, it.if-then.is, it.value-is, it.of_bits.ensures.value, it.or.ensures.value)
+            | inr it ↦
+                grind_qf only (way.if.is, it.if-then.is, it.value-is, it.of_bits-else.ensures.value,
+                  it.without.ensures.value)
+          ]
+        | inr way ↦ way.value-is ∙ elim way.if-else.branch [
+              inl it ↦
+                grind_qf only (way.if.is, it.if-else.is, it.value-is, it.of_bits-then.ensures.value,
+                  it.without-then.ensures.value)
+            | inr it ↦
+                grind_qf only (way.if.is, it.if-else.is, it.value-is, it.of_bits-else-2.ensures.value,
+                  it.and.ensures.value)
+          ]
+      ])
+
+pub signed-impl-BigInt-or-returns : needs.signed-impl-BigInt-or-returns-goal
+signed-impl-BigInt-or-returns known =
+    let s = known.fields_of-self.is_negative in
+    let m = known.fields_of-self.magnitude in
+    let is = known.fields_of-self.is in
+    let t = known.fields_of-other.is_negative in
+    let n = known.fields_of-other.magnitude in
+    let js = known.fields_of-other.is in
+    let a = known.bits_below.result in
+    let b = known.bits_below-2.result in
+    either s t a b (stand s m is known.invariant_of-self.one_zero known.bits_below.ensures.value)
+      (stand t n js known.invariant_of-other.one_zero known.bits_below-2.ensures.value)
+      (elim known.if.branch [
+          inl way ↦ way.value-is ∙ elim way.if-then.branch [
+              inl it ↦
+                grind_qf only (way.if.is, it.if-then.is, it.value-is, it.of_bits.ensures.value, it.and.ensures.value)
+            | inr it ↦
+                grind_qf only (way.if.is, it.if-then.is, it.value-is, it.of_bits-else.ensures.value,
+                  it.without.ensures.value)
+          ]
+        | inr way ↦ way.value-is ∙ elim way.if-else.branch [
+              inl it ↦
+                grind_qf only (way.if.is, it.if-else.is, it.value-is, it.of_bits-then.ensures.value,
+                  it.without-then.ensures.value)
+            | inr it ↦
+                grind_qf only (way.if.is, it.if-else.is, it.value-is, it.of_bits-else-2.ensures.value,
+                  it.or.ensures.value)
+          ]
+      ])
+
+pub signed-impl-BigInt-xor-returns : needs.signed-impl-BigInt-xor-returns-goal
+signed-impl-BigInt-xor-returns known =
+    let s = known.fields_of-self.is_negative in
+    let m = known.fields_of-self.magnitude in
+    let is = known.fields_of-self.is in
+    let t = known.fields_of-other.is_negative in
+    let n = known.fields_of-other.magnitude in
+    let js = known.fields_of-other.is in
+    one_of s t known.bits_below.result known.bits_below-2.result
+      (stand s m is known.invariant_of-self.one_zero known.bits_below.ensures.value)
+      (stand t n js known.invariant_of-other.one_zero known.bits_below-2.ensures.value)
+      (known.of_bits.ensures.value ∙ ap (of_bits (not (beq s t))) known.xor-bits.ensures.value)
+
+pub signed-impl-BigInt-set_bit-returns : needs.signed-impl-BigInt-set_bit-returns-goal
+signed-impl-BigInt-set_bit-returns known =
+    elim known.if-bit-value.branch [
+      inl way ↦
+        let s = way.fields_of-self.is_negative in
+        let m = way.fields_of-self.magnitude in
+        let is = way.fields_of-self.is in
+        let bits = way.bits_below.result in
+        let mask : way.shifted_up.result ≡ 2 ^ known.args.bit =
+          grind only (way.shifted_up.ensures.value, way.one.ensures.value)
+        in
+        turned_to s known.args.value known.bit.result bits known.args.bit
+          (stand s m is way.invariant_of-self.one_zero way.bits_below.ensures.value)
+          (known.end-self ∙ way.self-is ∙ way.of_bits-self.ensures.value
+            ∙ ap (of_bits s) (way.xor-bits.ensures.value ∙ ap (bit_xor bits) mask))
+          known.bit.ensures.value way.if-bit-value.is
+    | inr way ↦
+        subst (λ it. (i : ℕ)
+            → has_bit it i ≡ cond (eqb i known.args.bit) known.args.value (has_bit known.args.self.old i))
+          (sym (known.end-self ∙ way.self-is))
+          (kept known.args.value known.bit.result known.args.bit known.bit.ensures.value way.if-bit-value.is)
+    ]

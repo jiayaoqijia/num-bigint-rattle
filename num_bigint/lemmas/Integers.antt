@@ -1,0 +1,129 @@
+-- Copyright 2026 The num-bigint-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Powers and rests of integers.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.num_bigint.specs use magnitude, mod_floor, signed
+from RattleIntegers.Integer use modulo, negative, negsuc, pos, ℤ, ◌*ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from RattleIntegers.Proofs.Modulo use modulo-mul, modulo-lt
+use Rattle.core.specs.Numbers.Int as int
+from native.Bool use eqb
+from native.Nat use div-add-mod, mod-eq_of_lt, mod-lt, mod-mod, pow-suc, pow-zero, zero-mod
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- The sign of a product.
+abbrev pub apart : Bool → Bool → Bool
+apart false t = t
+apart true t = not t
+
+times_signed : (s t : Bool) (a b : ℕ) → signed s a *ℤ signed t b ≡ signed (apart s t) (a * b)
+times_signed false false a b = refl
+times_signed false true a b = grind only (integers)
+times_signed true false a b = grind only (integers)
+times_signed true true a b = grind only (integers)
+
+power_signed : (s : Bool) (a e : ℕ) → int.power (signed s a) e ≡ signed (s && eqb (e % 2) 1) (a ^ e)
+power_signed false a zero = ap pos (sym (pow-zero a))
+power_signed true a zero = ap pos (sym (pow-zero a))
+power_signed s a (suc e) =
+    ap (λ it. signed s a *ℤ it) (power_signed s a e) ∙ times_signed s (s && eqb (e % 2) 1) a (a ^ e)
+    ∙ ap (λ it. signed it (a * a ^ e)) (turned s e)
+    ∙ ap (signed (s && eqb (suc e % 2) 1)) {x = a * a ^ e} {y = a ^ suc e} (omega only (pow-suc a e))
+  where
+    turned : (s : Bool) (e : ℕ) → apart s (s && eqb (e % 2) 1) ≡ s && eqb (suc e % 2) 1
+    turned false e = refl
+    turned true e = grind only
+
+-- The rest with the sign of the divisor, by the rest that is never negative.
+abbrev by_rest : (t : Bool) (n r : ℕ) → ℤ
+by_rest t n r = signed t (cond t (cond (eqb r 0) 0 (n - r)) r)
+
+floor_by_rest : (t : Bool) (x : ℤ) (n : ℕ) → 0 < n → mod_floor x (signed t n) ≡ by_rest t n (modulo x n)
+floor_by_rest false (pos m) n more = grind only (integers, more, div-add-mod m n, mod-lt m more)
+floor_by_rest false (negsuc m) n more = grind only (integers, more, div-add-mod m n, mod-lt m more)
+floor_by_rest true (pos m) n more = grind only (integers, more, div-add-mod m n, mod-lt m more)
+floor_by_rest true (negsuc m) n more = grind only (integers, more, div-add-mod m n, mod-lt m more)
+
+rest_kept : (t : Bool) (n r : ℕ) → r < n → modulo (by_rest t n r) n ≡ r
+rest_kept false n r small = mod-eq_of_lt small
+rest_kept true n zero small = zero-mod n
+rest_kept true n (suc r) small =
+    let k = n - r - 2 in
+    let is : cond (eqb (suc r) 0) 0 (n - suc r) ≡ suc k = grind only (small) in
+    ap (λ it. modulo (negative it) n) is ∙ ap (λ it. n - suc it) (mod-eq_of_lt {n = k} {m = n} (omega only (small)))
+    ∙ omega only (small)
+
+-- What `mod_floor` gives depends on the rest alone.
+floor_same : (t : Bool) (n : ℕ) {x y : ℤ} → 0 < n → modulo x n ≡ modulo y n
+    → mod_floor x (signed t n) ≡ mod_floor y (signed t n)
+floor_same t n {x} {y} more same =
+    floor_by_rest t x n more ∙ ap (by_rest t n) same ∙ sym (floor_by_rest t y n more)
+
+floor_kept : (t : Bool) (x : ℤ) (n : ℕ) → 0 < n → modulo (mod_floor x (signed t n)) n ≡ modulo x n
+floor_kept t x n more =
+    ap (λ it. modulo it n) (floor_by_rest t x n more) ∙ rest_kept t n (modulo x n) (modulo-lt n more x)
+
+-- Numbers with the same rest have it with either sign.
+same_signed : (s : Bool) (n : ℕ) {a b : ℕ} → 0 < n → a % n ≡ b % n → modulo (signed s a) n ≡ modulo (signed s b) n
+same_signed false n more same = same
+same_signed true n {a} {b} more same =
+    by_one a ∙ ap (λ it. modulo (negsuc 0) n * it % n) same ∙ sym (by_one b)
+  where
+    by_one : (a : ℕ) → modulo (negative a) n ≡ modulo (negsuc 0) n * (a % n) % n
+    by_one a = ap (λ it. modulo it n) (minus_one a) ∙ modulo-mul n more (negsuc 0) (pos a)
+      where
+        minus_one : (a : ℕ) → negative a ≡ negsuc 0 *ℤ pos a
+        minus_one a = ap negative {x = a} {y = 1 * a} (omega only)
+
+-- The inverse of a number with a sign, modulo a number with a sign.
+inverse_signed : (s t : Bool) (a b n : ℕ) → 0 < n → a * b % n ≡ 1 % n
+    → let it = mod_floor (signed s b) (signed t n) in
+      (mod_floor it (signed t n) ≡ it) × (mod_floor (signed s a *ℤ it) (signed t n) ≡ mod_floor (pos 1) (signed t n))
+inverse_signed s t a b n more is =
+    let it = mod_floor (signed s b) (signed t n) in
+    let kept = floor_kept t (signed s b) n more in
+    (floor_same t n {x = it} {y = signed s b} more kept,
+      floor_same t n {x = signed s a *ℤ it} {y = pos 1} more
+        (modulo-mul n more (signed s a) it ∙ ap (λ r. modulo (signed s a) n * r % n) kept
+          ∙ sym (modulo-mul n more (signed s a) (signed s b))
+          ∙ ap (λ r. modulo r n) (squared s a b) ∙ is))
+  where
+    squared : (s : Bool) (a b : ℕ) → signed s a *ℤ signed s b ≡ pos (a * b)
+    squared s a b = times_signed s s a b ∙ ap (λ it. signed it (a * b)) (even s)
+      where
+        even : (s : Bool) → apart s s ≡ false
+        even false = refl
+        even true = refl
+
+pub magnitude_signed : (s : Bool) (n : ℕ) → magnitude (signed s n) ≡ n
+magnitude_signed false n = refl
+magnitude_signed true zero = refl
+magnitude_signed true (suc n) = refl
+
+-- The same three facts, about numbers that are known to be `signed` ones.
+pub raised : (s : Bool) (a : ℤ) (n e : ℕ) (odd : Bool) → a ≡ signed s n → odd ≡ (s && eqb (e % 2) 1)
+    → signed odd (n ^ e) ≡ int.power a e
+raised s a n e odd a_is odd_is =
+    ap (λ it. signed it (n ^ e)) odd_is ∙ sym (power_signed s n e) ∙ ap (λ it. int.power it e) (sym a_is)
+
+pub raised_mod : (s t : Bool) (a b c : ℤ) (n e m : ℕ) (odd : Bool) → 0 < m
+    → a ≡ signed s n → b ≡ pos e → c ≡ signed t m → odd ≡ (s && eqb (e % 2) 1)
+    → mod_floor (signed odd (n ^ e % m)) c ≡ mod_floor (int.power a (magnitude b)) c
+raised_mod s t a b c n e m odd more a_is b_is c_is odd_is =
+    ap (mod_floor (signed odd (n ^ e % m))) c_is
+    ∙ floor_same t m {x = signed odd (n ^ e % m)} {y = signed odd (n ^ e)} more
+        (same_signed odd m {a = n ^ e % m} {b = n ^ e} more (mod-mod (n ^ e) m))
+    ∙ ap (mod_floor (signed odd (n ^ e))) (sym c_is)
+    ∙ ap (λ it. mod_floor it c) (raised s a n e odd a_is odd_is)
+    ∙ ap (λ it. mod_floor (int.power a (magnitude it)) c) (sym b_is)
+
+-- `it` is an inverse of `a` modulo `c`, and has been reduced.
+abbrev pub IsInverse : (a c it : ℤ) → Type 0
+IsInverse a c it = (mod_floor it c ≡ it) × (mod_floor (a *ℤ it) c ≡ mod_floor (pos 1) c)
+
+pub inverted : (s t : Bool) (a c : ℤ) (n b m : ℕ) → 0 < m → a ≡ signed s n → c ≡ signed t m → n * b % m ≡ 1 % m
+    → IsInverse a c (mod_floor (signed s b) c)
+inverted s t a c n b m more a_is c_is is = rw (a_is, c_is) (inverse_signed s t n b m more is)

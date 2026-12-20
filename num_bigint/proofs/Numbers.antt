@@ -1,0 +1,195 @@
+-- Copyright 2026 The num-bigint-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- A natural number and its digits, bytes and bits.
+from RattleGenerated.Prelude use ThisTarget
+mod Numbers {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.core.specs.Numbers.Int use SomeIf
+from Rattle.digits.specs.Lemmas.Places use below-one, highest-reverse, lowest-one, value_is_lowest
+from Rattle.digits.specs.Lemmas.Values use
+    found, top_weighs, value-nil, value-one, value_none, value_single, weight-one, weight_mono, weight_pos
+use Rattle.num_bigint.crate.needs {𝓁} as needs
+use Rattle.core.specs.Traits.Hash as hash
+from Rattle.num_bigint.specs use AllBelow, IsLowestFirst, IsTrimmed, highest_first, lowest_first, value, digits_of
+from Rattle.num_bigint.specs.Lemmas.Digits use digits_unique
+from Rattle.num_bigint.specs.Lemmas.Reading use all_below, below-reverse, first-reverse, turned
+from native.Bits use test_bit-zero, test_bit_of_lt-two-pow
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use get_or, length, length-reverse
+from std.Bool use false
+from std.List use List, [], reverse, reverse-reverse, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none as None, some as Some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Digits without zeros at the top have the value 0 only if there are none.
+empty_is_zero : (xs : List ℕ) → IsTrimmed xs → eqb (length xs) 0 ≡ eqb (value xs) 0
+empty_is_zero xs trimmed =
+    let cases : (length xs ≡ 0) ⊎ (0 < length xs) = omega only in
+    elim cases [
+      inl none ↦ ap (λ it. eqb it 0) (none ∙ sym (value_none xs none))
+    | inr more ↦
+        let weighs = top_weighs xs (length xs - 1) (omega only (more)) (trimmed more) in
+        grind only (more, weighs, weight_pos (length xs - 1))
+    ]
+
+-- 1 is one digit, which is 1.
+one_is_one : (xs : List ℕ) → IsTrimmed xs → value xs ≡ 1 → (length xs ≡ 1) × (get_or xs 0 0 ≡ 1)
+one_is_one xs trimmed one =
+    let cases : (length xs ≡ 0) ⊎ ((length xs ≡ 1) ⊎ (1 < length xs)) = omega only in
+    elim cases [
+      inl none ↦ absurd (omega only (value_none xs none, one))
+    | inr (inl single) ↦ (single, sym (value_single xs single refl) ∙ one)
+    | inr (inr more) ↦
+        absurd (omega only (top_weighs xs (length xs - 1) (omega only (more)) (trimmed (omega only (more))),
+          one, weight-one, weight_mono {i = 1} {j = length xs - 1} (omega only (more))))
+    ]
+
+pub biguint-impl-BigUint-zero-returns : needs.biguint-impl-BigUint-zero-returns-goal
+biguint-impl-BigUint-zero-returns known = ap value known.new.ensures.value ∙ value-nil
+
+pub biguint-impl-BigUint-of_digit-returns : needs.biguint-impl-BigUint-of_digit-returns-goal
+biguint-impl-BigUint-of_digit-returns known =
+    known.trim.ensures.value.2 ∙ ap value known.vec!from_array-digits.ensures.value ∙ value-one known.args.digit
+
+pub biguint-impl-BigUint-is_zero-returns : needs.biguint-impl-BigUint-is_zero-returns-goal
+biguint-impl-BigUint-is_zero-returns known =
+    known.is_empty.ensures.value ∙ empty_is_zero known.fields_of-self.digits known.invariant_of-self.is_number.1
+    ∙ ap (λ it. eqb it 0) (sym known.fields_of-self.is)
+
+pub biguint-impl-BigUint-is_one-returns : needs.biguint-impl-BigUint-is_one-returns-goal
+biguint-impl-BigUint-is_one-returns known =
+    let xs = known.fields_of-self.digits in
+    let is = known.fields_of-self.is in
+    elim known.after-if-len-eq1.branch [
+      inl way ↦
+        let (_, digit) = found way.deref.result.now way.element-value.is in
+        let one : value xs ≡ 1 =
+          value_single xs (omega only (known.len.ensures.value, way.if-len-eq1.is))
+            (ap (λ it. get_or it 0 0) (sym way.deref.ensures.value) ∙ digit ∙ way.if-deref-eq1.is) in
+        way.value-is ∙ sym ((eqb-eq-true_iff known.args.self.now 1).1 (is ∙ one))
+    | inr way ↦
+        way.value-is ∙ sym (not_eqb λ one.
+          let (single, digit) = one_is_one xs known.invariant_of-self.is_number.1 (sym is ∙ one) in
+          elim way.not-then-len-eq1.branch [
+            inl other ↦ other.if-len-eq1.is (known.len.ensures.value ∙ single)
+          | inr other ↦
+              other.if-deref-eq1.is
+                (sym (found other.deref.result.now other.element-value.is).1
+                  ∙ ap (λ it. get_or it 0 0) other.deref.ensures.value ∙ digit)
+          ])
+    ]
+  where
+    not_eqb : {n m : ℕ} → ¬ (n ≡ m) → eqb n m ≡ false
+    not_eqb differs = grind only (differs)
+
+pub biguint-impl-BigUint-to_u64_digits-returns : needs.biguint-impl-BigUint-to_u64_digits-returns-goal
+biguint-impl-BigUint-to_u64_digits-returns known =
+    let same = equal_clones _ _ known.clone.ensures.value in
+    (subst IsTrimmed (sym same) known.invariant_of-self.is_number.1,
+      value_is_lowest known.clone.result ∙ ap value same ∙ sym known.fields_of-self.is)
+
+pub biguint-impl-BigUint-from_bytes_be-returns : needs.biguint-impl-BigUint-from_bytes_be-returns-goal
+biguint-impl-BigUint-from_bytes_be-returns known =
+    let same = equal_clones _ _ known.to_vec-turned.ensures.value in
+    known.from_bytes_le.ensures.value
+    ∙ ap (lowest_first 256)
+        (known.deref.ensures.value ∙ sym known.deref_mut.ensures.after ∙ known.reverse.ensures.value
+          ∙ ap reverse (known.deref_mut.ensures.before ∙ same))
+    ∙ turned 256 known.args.bytes.now
+
+pub biguint-impl-BigUint-to_bytes_le-returns : needs.biguint-impl-BigUint-to_bytes_le-returns-goal
+biguint-impl-BigUint-to_bytes_le-returns known =
+    let facts = known.to_bytes-bytes.range-facts in
+    let xs = known.to_bytes-bytes.result in
+    let below : AllBelow 256 xs = all_below (facts.1) in
+    let (trimmed, is) = known.to_bytes-bytes.ensures.value in
+    let whole = is ∙ ap value known.deref.ensures.value ∙ sym known.fields_of-self.is in
+    elim known.if-is_empty.branch [
+      inl way ↦
+        let none : length xs ≡ 0 =
+          (eqb-eq-true_iff (length xs) 0).0 (sym known.is_empty.ensures.value ∙ way.if-is_empty.is) in
+        let made : known.if-is_empty.bytes ≡ [ 0 ] =
+          way.bytes-is ∙ way.push.ensures.value ∙ ap (λ it. it ++ [ 0 ]) (nothing xs none) in
+        subst (λ it. IsLowestFirst 256 it known.args.self.now) (sym made)
+          (below-one 256 (omega only), omega only, λ more. absurd (omega only (more)),
+            lowest-one 256 0 ∙ ap (lowest_first 256) {x = []} {y = xs} (sym (nothing xs none)) ∙ whole)
+    | inr way ↦
+        let some_byte : 0 < length xs = grind only (known.is_empty.ensures.value, way.if-is_empty.is) in
+        subst (λ it. IsLowestFirst 256 it known.args.self.now) (sym way.bytes-is)
+          (below, some_byte, λ _. trimmed some_byte, whole)
+    ]
+  where
+    nothing : (xs : List ℕ) → length xs ≡ 0 → xs ≡ []
+    nothing [] _ = refl
+    nothing (x ∷ xs) none = absurd (omega only (none))
+
+pub biguint-impl-BigUint-to_bytes_be-returns : needs.biguint-impl-BigUint-to_bytes_be-returns-goal
+biguint-impl-BigUint-to_bytes_be-returns known =
+    let start = known.to_bytes_le-bytes.ensures.value in
+    let xs = known.to_bytes_le-bytes.result in
+    let is : known.borrow-deref_mut.new ≡ reverse xs =
+      sym known.deref_mut.ensures.after ∙ known.reverse.ensures.value ∙ ap reverse known.deref_mut.ensures.before in
+    let long = ap (length {A = ℕ}) is ∙ length-reverse xs in
+    (subst (AllBelow 256) (sym is) (below-reverse xs start.0), omega only (long, start.1),
+      λ more. subst (λ it. 0 < it) (sym (ap (λ it. get_or it 0 0) is ∙ first-reverse xs))
+        (start.2 (omega only (more, long))),
+      ap (highest_first 256) is ∙ highest-reverse 256 xs ∙ start.3)
+
+some_if_same : {P Q : Type 0} {v w : ℕ} (result : Option ℕ) → SomeIf result P v → (P → Q) → (Q → P) → v ≡ w
+    → SomeIf result Q w
+some_if_same (Some it) (holds, is) there _ same = (there holds, is ∙ same)
+some_if_same None fails _ back _ = λ holds. fails (back holds)
+
+pub radix-impl-BigUint-from_radix_le-returns : needs.radix-impl-BigUint-from_radix_le-returns-goal
+radix-impl-BigUint-from_radix_le-returns known =
+    let radix = known.args.radix in
+    let xs = known.args.digits.now in
+    let is : known.deref.result.now ≡ reverse xs =
+      known.deref.ensures.value ∙ sym known.deref_mut.ensures.after ∙ known.reverse.ensures.value
+      ∙ ap reverse (known.deref_mut.ensures.before ∙ equal_clones _ _ known.to_vec-turned.ensures.value)
+    in
+    some_if_same known.from_radix_be.result known.from_radix_be.ensures.value
+      (λ below. subst (AllBelow radix) (reverse-reverse xs)
+        (below-reverse (reverse xs) (subst (AllBelow radix) is below)))
+      (λ below. subst (AllBelow radix) (sym is) (below-reverse xs below))
+      (ap (highest_first radix) is ∙ highest-reverse radix xs)
+
+pub radix-impl-BigUint-to_radix_be-returns : needs.radix-impl-BigUint-to_radix_be-returns-goal
+radix-impl-BigUint-to_radix_be-returns known =
+    let start = known.to_radix_le-made.ensures.value in
+    let xs = known.to_radix_le-made.result in
+    let is : known.borrow-deref_mut.new ≡ reverse xs =
+      sym known.deref_mut.ensures.after ∙ known.reverse.ensures.value ∙ ap reverse known.deref_mut.ensures.before in
+    let long = ap (length {A = ℕ}) is ∙ length-reverse xs in
+    (subst (AllBelow known.args.radix) (sym is) (below-reverse xs start.0), omega only (long, start.1),
+      λ more. subst (λ it. 0 < it) (sym (ap (λ it. get_or it 0 0) is ∙ first-reverse xs))
+        (start.2 (omega only (more, long))),
+      ap (highest_first known.args.radix) is ∙ highest-reverse known.args.radix xs ∙ start.3)
+
+pub biguint-impl-BigUint-is_odd-returns : needs.biguint-impl-BigUint-is_odd-returns-goal
+biguint-impl-BigUint-is_odd-returns known = known.bit.ensures.value ∙ test_bit-zero known.args.self.now
+
+pub traits-impl-Hash-for-BigUint-hash-returns : needs.traits-impl-Hash-for-BigUint-hash-returns-goal
+traits-impl-Hash-for-BigUint-hash-returns generics known =
+    let xs = known.fields_of-self.digits in
+    let (digits, trimmed) = known.invariant_of-self.is_number in
+    let same : digits_of known.args.self.now ≡ xs =
+      ap digits_of known.fields_of-self.is ∙ digits_unique xs digits trimmed
+    in
+    known.hash.ensures.value
+    ∙ ap (λ it. hash.slice false (hash.unsigned 8) it (generics.H-Hasher.state known.args.state.old)) (sym same)
+
+pub biguint-impl-BigUint-trailing_ones-returns : needs.biguint-impl-BigUint-trailing_ones-returns-goal
+biguint-impl-BigUint-trailing_ones-returns known =
+    let n = known.args.self.now in
+    let count = known.loop-count.count in
+    let (few, ones) = known.loop-count.invariant in
+    (ones, elim known.not-then-count-bits.branch [
+        inl way ↦ test_bit_of_lt-two-pow known.bits-bits.result n count known.bits-bits.ensures.value.0
+              way.if-count-bits.is
+      | inr way ↦ sym way.bit.ensures.value ∙ way.if-bit.is
+      ])

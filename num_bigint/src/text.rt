@@ -1,0 +1,275 @@
+// Copyright 2026 The num-bigint-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Numbers as text.
+
+use std::fmt::{self, Binary, Debug, Display, Formatter, LowerHex, Octal, UpperHex};
+use std::str::FromStr;
+
+use crate::{BigInt, BigUint};
+
+ghost { from native.List use get_or };
+
+/// Why a text is no number.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ParseBigIntError {
+    /// There is nothing, or nothing after the sign.
+    Empty,
+    /// There is something that is no digit in this base.
+    InvalidDigit,
+}
+
+impl Display for ParseBigIntError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            ParseBigIntError::Empty => "cannot parse integer from empty string",
+            ParseBigIntError::InvalidDigit => "invalid digit found in string",
+        })
+    }
+}
+
+impl Debug for ParseBigIntError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            ParseBigIntError::Empty => "Empty",
+            ParseBigIntError::InvalidDigit => "InvalidDigit",
+        })
+    }
+}
+
+/// What stands after a `+`, or the whole text.
+fn without_plus(text: &[u8]) -> &[u8]
+    ensures {
+        (text.now ≡ specs.decimal.plus ∷ result.now)
+          ⊎ ((result.now ≡ text.now) × (get_or text.now 0 0 ≢ specs.decimal.plus))
+    }
+{
+    if !text.is_empty() && text[0] == b'+' { &text[1..] } else { text }
+}
+
+fn check_radix(radix: u32)
+    ensures { (2 ≤ radix) × (radix ≤ 36) }
+    panics_only_if { (radix < 2) ⊎ (36 < radix) }
+{
+    assert!(2 <= radix && radix <= 36, "The radix must be within 2...36");
+}
+
+impl BigUint {
+    /// The number that the text writes in this base, with a `+` before it or not. A `_` after the first digit counts
+    /// for nothing, and letters may be small or capital. It panics if `radix` isn't between 2 and 36.
+    pub fn from_str_radix(text: &str, radix: u32) -> Result<BigUint, ParseBigIntError>
+        ensures { specs.ParsesNatural types.Empty radix text.now result }
+        panics_only_if { (radix < 2) ⊎ (36 < radix) }
+    {
+        check_radix(radix);
+        let digits = without_plus(text.as_bytes());
+        if digits.is_empty() {
+            return Err(ParseBigIntError::Empty);
+        }
+        match digits::parse(digits, radix as u64) {
+            Some(digits) => Ok(BigUint { digits }),
+            None => Err(ParseBigIntError::InvalidDigit),
+        }
+    }
+
+    /// The same for bytes. `None` says that they write no number.
+    pub fn parse_bytes(text: &[u8], radix: u32) -> Option<BigUint>
+        ensures {
+            elim result [
+              Some n ↦ specs.ReadsAs radix text.now n
+            | None ↦ (n : ℕ) → ¬ specs.ReadsAs radix text.now n
+            ]
+        }
+        panics_only_if { (radix < 2) ⊎ (36 < radix) }
+    {
+        check_radix(radix);
+        match digits::parse(without_plus(text), radix as u64) {
+            Some(digits) => Some(BigUint { digits }),
+            None => None,
+        }
+    }
+
+    /// The number in this base, with small letters. It panics if `radix` isn't between 2 and 36.
+    pub fn to_str_radix(&self, radix: u32) -> String
+        ensures { result ≡ specs.text false radix self.now }
+        panics_only_if { (radix < 2) ⊎ (36 < radix) }
+    {
+        check_radix(radix);
+        digits::show(&self.digits, radix as u64, false)
+    }
+
+    /// The number in base 10.
+    pub(crate) fn to_decimal(&self) -> String
+        ensures { result ≡ specs.decimal.of_natural self.now }
+    {
+        digits::show(&self.digits, 10, false)
+    }
+}
+
+/// In base 10.
+impl FromStr for BigUint {
+    type Err = ParseBigIntError;
+
+    ghost from_str_gives = { specs.ParsesNatural types.Empty 10 };
+
+    fn from_str(text: &str) -> Result<BigUint, ParseBigIntError> {
+        BigUint::from_str_radix(text, 10)
+    }
+}
+
+impl Display for BigUint {
+    ghost shows = { λ it. Some (specs.fmt.exactly (specs.decimal.of_natural it)) };
+
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.pad_integral(true, "", &self.to_decimal())
+    }
+}
+
+/// The same as `Display`.
+impl Debug for BigUint {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        Display::fmt(self, f)
+    }
+}
+
+macro_rules! shown_in_bits {
+    ($($Trait:ident $prefix:literal $radix:literal $is_upper:ident, $digits:path;)*) => {$(
+        impl $Trait for BigUint {
+            ghost shows = { λ it. Some (specs.fmt.unsigned $digits it) };
+
+            fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+                f.pad_integral(true, $prefix, &digits::show(&self.digits, $radix, $is_upper))
+            }
+        }
+    )*};
+}
+
+shown_in_bits! {
+    LowerHex "0x" 16 false, specs::lower_hex;
+    UpperHex "0x" 16 true, specs::upper_hex;
+    Octal "0o" 8 false, specs::octal;
+    Binary "0b" 2 false, specs::binary;
+}
+
+// ---- BigInt
+
+/// What stands after a `-`, if one stands first.
+fn after_minus(text: &[u8]) -> Option<&[u8]>
+    ensures {
+        elim result [
+          Some rest ↦ text.now ≡ specs.decimal.minus ∷ rest.now
+        | None ↦ get_or text.now 0 0 ≢ specs.decimal.minus
+        ]
+    }
+{
+    if !text.is_empty() && text[0] == b'-' { Some(&text[1..]) } else { None }
+}
+
+impl BigInt {
+    /// The number that the text writes in this base, with a `-` or a `+` before it or neither. A `_` after the first
+    /// digit counts for nothing, and letters may be small or capital. It panics if `radix` isn't between 2 and 36.
+    pub fn from_str_radix(text: &str, radix: u32) -> Result<BigInt, ParseBigIntError>
+        ensures { specs.ParsesInteger types.Empty radix text.now result }
+        panics_only_if { (radix < 2) ⊎ (36 < radix) }
+    {
+        check_radix(radix);
+        let Some(digits) = after_minus(text.as_bytes()) else {
+            return match BigUint::from_str_radix(text, radix) {
+                Ok(number) => Ok(BigInt::of(false, number)),
+                Err(error) => Err(error),
+            };
+        };
+        if digits.is_empty() {
+            return Err(ParseBigIntError::Empty);
+        }
+        match digits::parse(digits, radix as u64) {
+            Some(digits) => Ok(BigInt::of(true, BigUint { digits })),
+            None => Err(ParseBigIntError::InvalidDigit),
+        }
+    }
+
+    /// The same for bytes. `None` says that they write no number.
+    pub fn parse_bytes(text: &[u8], radix: u32) -> Option<BigInt>
+        ensures {
+            elim result [
+              Some z ↦ specs.ReadsAsInteger radix text.now z
+            | None ↦ (z : ℤ) → ¬ specs.ReadsAsInteger radix text.now z
+            ]
+        }
+        panics_only_if { (radix < 2) ⊎ (36 < radix) }
+    {
+        check_radix(radix);
+        let Some(digits) = after_minus(text) else {
+            return match BigUint::parse_bytes(text, radix) {
+                Some(number) => Some(BigInt::of(false, number)),
+                None => None,
+            };
+        };
+        match digits::parse(digits, radix as u64) {
+            Some(digits) => Some(BigInt::of(true, BigUint { digits })),
+            None => None,
+        }
+    }
+
+    /// The number in this base, with small letters. It panics if `radix` isn't between 2 and 36.
+    pub fn to_str_radix(&self, radix: u32) -> String
+        ensures { result ≡ specs.with_minus (specs.text false radix) self.now }
+        panics_only_if { (radix < 2) ⊎ (36 < radix) }
+    {
+        let digits = self.magnitude.to_str_radix(radix);
+        if self.is_negative {
+            let mut text = String::from("-");
+            text.push_str(&digits);
+            text
+        } else {
+            digits
+        }
+    }
+}
+
+/// In base 10.
+impl FromStr for BigInt {
+    type Err = ParseBigIntError;
+
+    ghost from_str_gives = { specs.ParsesInteger types.Empty 10 };
+
+    fn from_str(text: &str) -> Result<BigInt, ParseBigIntError> {
+        BigInt::from_str_radix(text, 10)
+    }
+}
+
+impl Display for BigInt {
+    ghost shows = { λ it. Some (specs.fmt.exactly (specs.decimal.of_integer it)) };
+
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.pad_integral(!self.is_negative, "", &self.magnitude.to_decimal())
+    }
+}
+
+/// The same as `Display`.
+impl Debug for BigInt {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        Display::fmt(self, f)
+    }
+}
+
+/// A negative number is shown as its magnitude after a `-`, and not in two's complement.
+macro_rules! int_shown_in_bits {
+    ($($Trait:ident $prefix:literal $radix:literal $is_upper:ident, $digits:path;)*) => {$(
+        impl $Trait for BigInt {
+            ghost shows = { λ it. Some (specs.fmt.exactly (specs.with_minus $digits it)) };
+
+            fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+                let text = digits::show(&self.magnitude.digits, $radix, $is_upper);
+                f.pad_integral(!self.is_negative, $prefix, &text)
+            }
+        }
+    )*};
+}
+
+int_shown_in_bits! {
+    LowerHex "0x" 16 false, specs::lower_hex;
+    UpperHex "0x" 16 true, specs::upper_hex;
+    Octal "0o" 8 false, specs::octal;
+    Binary "0b" 2 false, specs::binary;
+}

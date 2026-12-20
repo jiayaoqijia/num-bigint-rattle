@@ -1,0 +1,60 @@
+-- Copyright 2026 The num-bigint-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What each loop keeps, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.num_bigint.crate.given {𝓁} as asked_for
+from Rattle.num_bigint.specs use gcd, test_bit
+from Rattle.num_bigint.specs.Lemmas.Divisors use Halfway
+from native.Bool use ltb
+from std.Bool use cond, true
+from std.Path use ◌≡◌
+
+abbrev pub powers-impl-BigUint-pow : asked_for.powers-impl-BigUint-pow-given
+powers-impl-BigUint-pow = record {
+  loop-left = λ now. (now.left ≤ 32) × (now.power ≡ now.args.self.now ^ (now.args.exponent / 2 ^ now.left));
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub powers-impl-BigUint-power_mod : asked_for.powers-impl-BigUint-power_mod-given
+powers-impl-BigUint-power_mod = record {
+  loop-left = λ now.
+      now.power ≡ now.args.self.now ^ (now.args.exponent.now / 2 ^ now.left) % now.args.modulus.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub powers-impl-BigUint-modinv : asked_for.powers-impl-BigUint-modinv-given
+powers-impl-BigUint-modinv = record {
+  loop-rest = λ now.
+      Halfway now.args.self.now now.args.modulus.now now.is_negative now.other now.rest now.before now.factor
+      × (gcd now.other now.rest ≡ gcd now.args.self.now now.args.modulus.now);
+  loop-rest-measure = λ now. now.rest;
+}
+
+abbrev pub powers-impl-BigUint-sqrt : asked_for.powers-impl-BigUint-sqrt-given
+powers-impl-BigUint-sqrt = record {
+  loop-next = λ now. (0 < now.root) × (now.args.self.now < (now.root + 1) * (now.root + 1));
+  loop-next-measure = λ now. now.root;
+}
+
+abbrev pub powers-impl-BigUint-sqrt-size : asked_for.powers-impl-BigUint-sqrt-size-type
+powers-impl-BigUint-sqrt-size = λ self. self.now
+
+abbrev pub powers-impl-BigUint-gcd : asked_for.powers-impl-BigUint-gcd-given
+powers-impl-BigUint-gcd = record {
+  reduce = λ now.
+      (now.a % 2 ≡ 1) × (now.b % 2 ≡ 1)
+      × (gcd now.a now.b * 2 ^ cond (ltb now.twos now.other_twos) now.twos now.other_twos
+          ≡ gcd now.args.self.now now.args.other.now);
+  reduce-measure = λ now. now.a + now.b;
+}
+
+abbrev pub biguint-impl-BigUint-trailing_ones : asked_for.biguint-impl-BigUint-trailing_ones-given
+biguint-impl-BigUint-trailing_ones = record {
+  loop-count = λ now.
+      (now.count ≤ now.bits) × ((i : ℕ) → i < now.count → test_bit now.args.self.now i ≡ true);
+  loop-count-measure = λ now. now.bits - now.count;
+}

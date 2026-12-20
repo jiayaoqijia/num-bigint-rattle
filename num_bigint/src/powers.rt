@@ -1,0 +1,162 @@
+// Copyright 2026 The num-bigint-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Powers, roots and common divisors.
+
+use std::cmp::Ordering;
+use std::mem;
+
+use crate::BigUint;
+
+impl BigUint {
+    /// `self` to the power of `exponent`. 0 to the power of 0 is 1.
+    pub fn pow(&self, exponent: u32) -> BigUint
+        ensures { result ≡ self.now ^ exponent }
+    {
+        let mut power = BigUint::one();
+        let mut left = 32 - exponent.leading_zeros();
+        while left > 0 {
+            left -= 1;
+            power = power.times(&power);
+            if (exponent >> left) % 2 == 1 {
+                power = power.times(self);
+            }
+        }
+        power
+    }
+
+    /// `self` to the power of `exponent`, modulo `modulus`. It panics if the modulus is 0.
+    pub fn modpow(&self, exponent: &BigUint, modulus: &BigUint) -> BigUint
+        ensures { (0 < modulus.now) × (result ≡ self.now ^ exponent.now % modulus.now) }
+        panics_only_if { modulus.now ≡ 0 }
+    {
+        assert!(!modulus.is_zero(), "attempt to calculate with zero modulus!");
+        if modulus.is_odd() {
+            BigUint { digits: digits::power_mod_odd(&self.digits, &exponent.digits, &modulus.digits) }
+        } else {
+            self.power_mod(exponent, modulus)
+        }
+    }
+
+    /// A bit of the exponent at a time.
+    fn power_mod(&self, exponent: &BigUint, modulus: &BigUint) -> BigUint
+        requires { 0 < modulus.now }
+        ensures { result ≡ self.now ^ exponent.now % modulus.now }
+    {
+        let base = self.modulo(modulus);
+        let mut power = BigUint::one().modulo(modulus);
+        let mut left = exponent.bits();
+        while left > 0 {
+            left -= 1;
+            power = power.times(&power).modulo(modulus);
+            if exponent.bit(left) {
+                power = power.times(&base).modulo(modulus);
+            }
+        }
+        power
+    }
+
+    /// The number below `modulus` whose product with `self` is 1 modulo `modulus`. There is none if the two have a
+    /// common divisor other than 1. Modulo 1 it is 0. It panics if the modulus is 0.
+    pub fn modinv(&self, modulus: &BigUint) -> Option<BigUint>
+        ensures {
+            (0 < modulus.now)
+            × elim result [
+                Some it ↦ it < modulus.now × (self.now * it % modulus.now ≡ 1 % modulus.now)
+              | None ↦ specs.gcd self.now modulus.now ≢ 1
+              ]
+        }
+        panics_only_if { modulus.now ≡ 0 }
+    {
+        assert!(!modulus.is_zero(), "attempt to calculate with zero modulus!");
+        // `rest` is `self * factor` modulo `modulus`, and `other` is `self * before`, or their negatives in turn.
+        let mut other = modulus.clone();
+        let mut rest = self.modulo(modulus);
+        let mut before = BigUint::zero();
+        let mut factor = BigUint::one();
+        let mut is_negative = true;
+        while !rest.is_zero() {
+            let (quotient, next) = other.div_rem(&rest);
+            before.add_number(&quotient.times(&factor));
+            mem::swap(&mut before, &mut factor);
+            other = rest;
+            rest = next;
+            is_negative = !is_negative;
+        }
+        if !other.is_one() {
+            return None;
+        }
+        before.reduce_number(modulus);
+        if is_negative && !before.is_zero() { Some(modulus.minus(&before)) } else { Some(before) }
+    }
+
+    /// The largest number whose square is at most `self`.
+    pub fn sqrt(&self) -> BigUint
+        ensures { (result * result ≤ self.now) × (self.now < (result + 1) * (result + 1)) }
+    {
+        if let Some(small) = self.to_u64() {
+            return BigUint::of_digit(small.isqrt());
+        }
+        // The root of the upper half of the digits gives the upper half of the root, or 1 more.
+        let half = self.bits() / 4;
+        let mut root = self.shifted_down(2 * half).sqrt();
+        root.add_digit(1);
+        root = root.shifted_up(half);
+        // Newton's method, from above.
+        loop {
+            let mut next = self.over(&root);
+            next.add_number(&root);
+            next.shift_down(1);
+            if next.cmp(&root) != Ordering::Less {
+                return root;
+            }
+            root = next;
+        }
+    }
+
+    /// The greatest common divisor. That of 0 and a number is the number.
+    pub fn gcd(&self, other: &BigUint) -> BigUint
+        ensures { result ≡ specs.gcd self.now other.now }
+    {
+        if self.is_zero() {
+            return other.clone();
+        }
+        if other.is_zero() {
+            return self.clone();
+        }
+        let mut a = self.clone();
+        let twos = a.make_odd();
+        let mut b = other.clone();
+        let other_twos = b.make_odd();
+        'reduce: loop {
+            match a.cmp(&b) {
+                Ordering::Equal => break,
+                Ordering::Less => mem::swap(&mut a, &mut b),
+                Ordering::Greater => {}
+            }
+            a.subtract_number(&b);
+            a.make_odd();
+        }
+        a.shifted_up(if twos < other_twos { twos } else { other_twos })
+    }
+
+    /// Takes out all factors of 2, and gives how many there were.
+    fn make_odd(&mut self) -> u64
+        requires { 0 < self.old }
+        ensures { (self.new % 2 ≡ 1) × (self.old ≡ self.new * 2 ^ result) }
+    {
+        let twos = self.trailing_zeros().unwrap_or(0);
+        self.shift_down(twos);
+        twos
+    }
+
+    /// The least common multiple. It is 0 if either is.
+    pub fn lcm(&self, other: &BigUint) -> BigUint
+        ensures { result ≡ specs.lcm self.now other.now }
+    {
+        if self.is_zero() {
+            return BigUint::zero();
+        }
+        self.over(&self.gcd(other)).times(other)
+    }
+}

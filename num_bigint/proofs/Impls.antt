@@ -1,0 +1,64 @@
+-- Copyright 2026 The num-bigint-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The laws of comparing.
+from RattleGenerated.Prelude use ThisTarget
+mod impl_proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from RattleIntegers.Integer use ℤ
+use Rattle.core.specs.Lemmas.Traits.Cmp as laws
+use Rattle.core.specs.Lemmas.Traits.PartialCmp as partial_laws
+use Rattle.core.specs.Traits.Cmp as cmp
+use Rattle.core.specs.Lemmas.Traits.Hash as hash_laws
+from Rattle.num_bigint.specs use hash_integer, hash_natural
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+pub traits-impl-PartialEq-for-BigUint-laws : cmp.IsPartialEquivalence λ x y. cmp.is_eq (cmp.nat_cmp x y)
+traits-impl-PartialEq-for-BigUint-laws = partial_laws.of_ties laws.nat_total
+
+pub traits-impl-Eq-for-BigUint-laws : cmp.IsEquivalence λ x y. cmp.is_eq (cmp.nat_cmp x y)
+traits-impl-Eq-for-BigUint-laws = laws.ties laws.nat_total
+
+pub traits-impl-PartialOrd-for-BigUint-laws :
+    cmp.IsPartialOrder (λ x y. cmp.is_eq (cmp.nat_cmp x y)) λ x y. some (cmp.nat_cmp x y)
+traits-impl-PartialOrd-for-BigUint-laws = partial_laws.of_total laws.nat_total
+
+pub traits-impl-Ord-for-BigUint-total : cmp.IsTotalOrder cmp.nat_cmp
+traits-impl-Ord-for-BigUint-total = laws.nat_total
+
+pub traits-impl-Ord-for-BigUint-matches_partial_cmp :
+    (x y : ℕ) → some (cmp.nat_cmp x y) ≡ some (cmp.nat_cmp x y)
+traits-impl-Ord-for-BigUint-matches_partial_cmp = λ _ _. refl
+
+pub traits-impl-Ord-for-BigUint-matches_eq :
+    (x y : ℕ) → cmp.is_eq (cmp.nat_cmp x y) ≡ cmp.is_eq (cmp.nat_cmp x y)
+traits-impl-Ord-for-BigUint-matches_eq = λ _ _. refl
+
+pub traits-impl-PartialEq-for-BigInt-laws : cmp.IsPartialEquivalence λ x y. cmp.is_eq (cmp.int_cmp x y)
+traits-impl-PartialEq-for-BigInt-laws = partial_laws.of_ties laws.int_total
+
+pub traits-impl-Eq-for-BigInt-laws : cmp.IsEquivalence λ x y. cmp.is_eq (cmp.int_cmp x y)
+traits-impl-Eq-for-BigInt-laws = laws.ties laws.int_total
+
+pub traits-impl-PartialOrd-for-BigInt-laws :
+    cmp.IsPartialOrder (λ x y. cmp.is_eq (cmp.int_cmp x y)) λ x y. some (cmp.int_cmp x y)
+traits-impl-PartialOrd-for-BigInt-laws = partial_laws.of_total laws.int_total
+
+pub traits-impl-Ord-for-BigInt-total : cmp.IsTotalOrder cmp.int_cmp
+traits-impl-Ord-for-BigInt-total = laws.int_total
+
+pub traits-impl-Ord-for-BigInt-matches_partial_cmp :
+    (x y : ℤ) → some (cmp.int_cmp x y) ≡ some (cmp.int_cmp x y)
+traits-impl-Ord-for-BigInt-matches_partial_cmp = λ _ _. refl
+
+pub traits-impl-Ord-for-BigInt-matches_eq :
+    (x y : ℤ) → cmp.is_eq (cmp.int_cmp x y) ≡ cmp.is_eq (cmp.int_cmp x y)
+traits-impl-Ord-for-BigInt-matches_eq = λ _ _. refl
+
+pub traits-impl-Hash-for-BigUint-respects_eq : hash_laws.Respects (λ x y. cmp.is_eq (cmp.nat_cmp x y)) hash_natural
+traits-impl-Hash-for-BigUint-respects_eq = hash_laws.of_nats hash_natural
+
+pub traits-impl-Hash-for-BigInt-respects_eq : hash_laws.Respects (λ x y. cmp.is_eq (cmp.int_cmp x y)) hash_integer
+traits-impl-Hash-for-BigInt-respects_eq = hash_laws.of_ints hash_integer

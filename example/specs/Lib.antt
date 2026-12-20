@@ -1,0 +1,16 @@
+-- Copyright 2026 The num-bigint-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+pub from Rattle.num_bigint.specs use div_floor
+
+from RattleIntegers.Integer use pos, ℤ, ◌+ℤ◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub factorial : ℕ → ℕ
+factorial zero = 1
+factorial (suc n) = factorial n * suc n
+
+abbrev pub sum : List ℤ → ℤ
+sum [] = pos 0
+sum (x ∷ rest) = x +ℤ sum rest

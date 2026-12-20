@@ -1,0 +1,26 @@
+// Copyright 2026 The num-bigint-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Integers of any size.
+//!
+//! They do what `BigUint` and `BigInt` of the Rust crate `num-bigint` do. A contract sees a natural number or an
+//! integer.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod arithmetic;
+mod bigint;
+mod biguint;
+mod convert;
+mod operators;
+mod powers;
+mod radix;
+mod signed;
+mod text;
+mod traits;
+
+pub use bigint::{BigInt, Sign};
+pub use biguint::BigUint;
+pub use convert::TryFromBigIntError;
+pub use text::ParseBigIntError;

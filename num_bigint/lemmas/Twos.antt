@@ -1,0 +1,93 @@
+-- Copyright 2026 The num-bigint-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Two's complement.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌<◌, ◌^◌
+from Rattle.num_bigint.specs use HasBoth, HasEither, HasOneOf, has_bit, ltb_ℤ, of_bits, signed
+from RattleIntegers.Integer use pos, ℤ
+from RattleIntegers.Proofs.Integer use integers
+from native.Bits use test_bit, test_bit-bit_and, test_bit-bit_or, test_bit-bit_xor, test_bit-two-pow
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, beq, cond, false, not, true, ◌&&◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- The bits that make the results, by the signs.
+abbrev pub without : (a b : ℕ) → ℕ
+without a b = bit_xor a (bit_and a b)
+
+abbrev pub and_bits : (s t : Bool) (a b : ℕ) → ℤ
+and_bits false false a b = pos (bit_and a b)
+and_bits false true a b = pos (without a b)
+and_bits true false a b = pos (without b a)
+and_bits true true a b = of_bits true (bit_or a b)
+
+abbrev pub or_bits : (s t : Bool) (a b : ℕ) → ℤ
+or_bits false false a b = pos (bit_or a b)
+or_bits false true a b = of_bits true (without b a)
+or_bits true false a b = of_bits true (without a b)
+or_bits true true a b = of_bits true (bit_and a b)
+
+without_bit : (a b i : ℕ) → test_bit (without a b) i ≡ (test_bit a i && not (test_bit b i))
+without_bit a b i = grind_qf only (test_bit-bit_xor a (bit_and a b) i, test_bit-bit_and a b i)
+
+and_is : (s t : Bool) (a b : ℕ) → HasBoth (of_bits s a) (of_bits t b) (and_bits s t a b)
+and_is false false a b i = test_bit-bit_and a b i
+and_is false true a b i = without_bit a b i
+and_is true false a b i = grind_qf only (without_bit b a i)
+and_is true true a b i = grind_qf only (test_bit-bit_or a b i)
+
+or_is : (s t : Bool) (a b : ℕ) → HasEither (of_bits s a) (of_bits t b) (or_bits s t a b)
+or_is false false a b i = test_bit-bit_or a b i
+or_is false true a b i = grind_qf only (without_bit b a i)
+or_is true false a b i = grind_qf only (without_bit a b i)
+or_is true true a b i = grind_qf only (test_bit-bit_and a b i)
+
+xor_is : (s t : Bool) (a b : ℕ) → HasOneOf (of_bits s a) (of_bits t b) (of_bits (not (beq s t)) (bit_xor a b))
+xor_is false false a b i = test_bit-bit_xor a b i
+xor_is false true a b i = grind_qf only (test_bit-bit_xor a b i)
+xor_is true false a b i = grind_qf only (test_bit-bit_xor a b i)
+xor_is true true a b i = grind_qf only (test_bit-bit_xor a b i)
+
+-- The sign that says how the bits stand for the number.
+sign_is : (s : Bool) (m : ℕ) → (s ≡ true → 0 < m) → ltb_ℤ (signed s m) (pos 0) ≡ s
+sign_is false m _ = grind only (integers)
+sign_is true zero more = absurd (omega only (more refl))
+sign_is true (suc m) _ = grind only (integers)
+
+pub stand : {x : ℤ} (s : Bool) (m : ℕ) {bits : ℕ} → x ≡ signed s m → (s ≡ true → 0 < m)
+    → x ≡ of_bits (ltb_ℤ x (pos 0)) bits
+    → x ≡ of_bits s bits
+stand s m {bits} is more by = by ∙ ap (λ it. of_bits it bits) (ap (λ it. ltb_ℤ it (pos 0)) is ∙ sign_is s m more)
+
+mod _ {x y z : ℤ} (s t : Bool) (a b : ℕ) (x_is : x ≡ of_bits s a) (y_is : y ≡ of_bits t b) where
+  pub both : z ≡ and_bits s t a b → HasBoth x y z
+  both is = rw (is, x_is, y_is) (and_is s t a b)
+
+  pub either : z ≡ or_bits s t a b → HasEither x y z
+  either is = rw (is, x_is, y_is) (or_is s t a b)
+
+  pub one_of : z ≡ of_bits (not (beq s t)) (bit_xor a b) → HasOneOf x y z
+  one_of is = rw (is, x_is, y_is) (xor_is s t a b)
+
+-- One bit is turned around.
+turned : (s : Bool) (m bit i : ℕ)
+    → has_bit (of_bits s (bit_xor m (2 ^ bit))) i
+        ≡ cond (eqb i bit) (not (has_bit (of_bits s m) bit)) (has_bit (of_bits s m) i)
+turned false m bit i =
+    grind_qf only (test_bit-bit_xor m (2 ^ bit) i, test_bit-two-pow bit i, eqb-eq-true_iff i bit)
+turned true m bit i =
+    grind_qf only (test_bit-bit_xor m (2 ^ bit) i, test_bit-two-pow bit i, eqb-eq-true_iff i bit)
+
+-- What `set_bit` does, when the bit isn't what it should be.
+pub turned_to : {x y : ℤ} (s value was : Bool) (m bit : ℕ)
+    → x ≡ of_bits s m → y ≡ of_bits s (bit_xor m (2 ^ bit)) → was ≡ has_bit x bit → beq was value ≡ false
+    → (i : ℕ) → has_bit y i ≡ cond (eqb i bit) value (has_bit x i)
+turned_to {x} {y} s value was m bit x_is y_is was_is apart i =
+    ap (λ it. has_bit it i) y_is ∙ turned s m bit i
+    ∙ ap (λ it. cond (eqb i bit) (not (has_bit it bit)) (has_bit it i)) (sym x_is)
+    ∙ ap (λ it. cond (eqb i bit) it (has_bit x i)) (grind_qf only (was_is, apart))
+
+pub kept : {x : ℤ} (value was : Bool) (bit : ℕ) → was ≡ has_bit x bit → beq was value ≡ true
+    → (i : ℕ) → has_bit x i ≡ cond (eqb i bit) value (has_bit x i)
+kept {x} value was bit was_is same i = grind_qf only (was_is, same, eqb-eq-true_iff i bit)

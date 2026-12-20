@@ -1,0 +1,73 @@
+-- Copyright 2026 The num-bigint-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Arithmetic
+pub mod Converting
+pub mod Integers
+pub mod Numbers
+pub mod Raising
+pub mod Text
+pub mod Twos
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub from Rattle.num_bigint.crate.proofs.Arithmetic use
+    arithmetic-impl-BigUint-add_digit-returns,
+    arithmetic-impl-BigUint-div_rem-div_rem-quotient-requires-clause-unnamed-2,
+    arithmetic-impl-BigUint-subtract_digit-returns,
+    arithmetic-impl-BigUint-subtract_digit-subtract_from-requires-clause-enough
+pub from Rattle.num_bigint.crate.proofs.Converting use
+    convert-impl-BigUint-to_u128-returns,
+    convert-impl-BigUint-to_u64-returns,
+    convert-impl-From-u128-for-BigUint-from-returns,
+    convert-impl-From-u128-for-BigUint-from-trim-requires
+pub from Rattle.num_bigint.crate.proofs.Integers use
+    signed-impl-BigInt-modinv-returns,
+    signed-impl-BigInt-modpow-returns,
+    signed-impl-BigInt-pow-returns
+pub from Rattle.num_bigint.crate.proofs.Numbers use
+    biguint-impl-BigUint-from_bytes_be-returns,
+    biguint-impl-BigUint-is_odd-returns,
+    biguint-impl-BigUint-is_one-returns,
+    biguint-impl-BigUint-is_zero-returns,
+    biguint-impl-BigUint-of_digit-returns,
+    biguint-impl-BigUint-to_bytes_be-returns,
+    biguint-impl-BigUint-to_bytes_le-returns,
+    biguint-impl-BigUint-to_u64_digits-returns,
+    biguint-impl-BigUint-trailing_ones-returns,
+    biguint-impl-BigUint-zero-returns,
+    radix-impl-BigUint-from_radix_le-returns,
+    radix-impl-BigUint-to_radix_be-returns,
+    traits-impl-Hash-for-BigUint-hash-returns
+pub from Rattle.num_bigint.crate.proofs.Raising use
+    powers-impl-BigUint-gcd-reduce-init,
+    powers-impl-BigUint-gcd-reduce-preserved,
+    powers-impl-BigUint-gcd-returns,
+    powers-impl-BigUint-gcd-returns-then-is_zero,
+    powers-impl-BigUint-gcd-returns-then-is_zero-2,
+    powers-impl-BigUint-lcm-over-allowed,
+    powers-impl-BigUint-lcm-returns,
+    powers-impl-BigUint-modinv-loop-rest-init,
+    powers-impl-BigUint-modinv-loop-rest-preserved,
+    powers-impl-BigUint-modinv-returns,
+    powers-impl-BigUint-modinv-returns-then-not-is_one,
+    powers-impl-BigUint-pow-loop-left-init,
+    powers-impl-BigUint-pow-loop-left-preserved,
+    powers-impl-BigUint-power_mod-loop-left-init,
+    powers-impl-BigUint-power_mod-loop-left-preserved,
+    powers-impl-BigUint-sqrt-loop-next-init,
+    powers-impl-BigUint-sqrt-loop-next-preserved,
+    powers-impl-BigUint-sqrt-sqrt-root-smaller
+pub from Rattle.num_bigint.crate.proofs.Text use
+    text-impl-BigInt-from_str_radix-returns,
+    text-impl-BigInt-from_str_radix-returns-else-after_minus,
+    text-impl-BigInt-parse_bytes-returns,
+    text-impl-BigInt-parse_bytes-returns-else-after_minus,
+    text-impl-BigUint-to_decimal-returns
+pub from Rattle.num_bigint.crate.proofs.Twos use
+    signed-impl-BigInt-and-returns,
+    signed-impl-BigInt-or-returns,
+    signed-impl-BigInt-set_bit-returns,
+    signed-impl-BigInt-xor-returns

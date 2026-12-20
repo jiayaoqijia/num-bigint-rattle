@@ -1,0 +1,141 @@
+-- Copyright 2026 The num-bigint-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Numbers as text.
+from RattleGenerated.Prelude use ThisTarget
+mod Text {𝓁} ⦃this_target : ThisTarget⦄ where
+
+use Rattle.core.specs.Numbers.Decimal as decimal
+from Prim.Native.Nat use ℕ
+from Rattle.digits.specs use Writes
+from Rattle.num_bigint.specs use IsNumeral, ParsesInteger, ParsesNatural, ReadsAs, ReadsAsInteger, value
+from Rattle.num_bigint.specs.Lemmas.Reading use empty_negative, empty_other, in_base_ten, unread_negative, unread_other
+use Rattle.num_bigint.types as types
+from Rattle.num_bigint.types use text-ParseBigIntError
+from RattleGenerated.Prelude use None, Option, Result, Some
+from RattleOwnership.References use RefValue
+from RattleIntegers.Integer use ℤ
+from native.List use get_or
+from std.List use List, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+use Rattle.num_bigint.crate.needs {𝓁} as needs
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub text-impl-BigUint-to_decimal-returns : needs.text-impl-BigUint-to_decimal-returns-goal
+text-impl-BigUint-to_decimal-returns known =
+    known.show.ensures.value ∙ in_base_ten (value known.deref.result.now)
+    ∙ ap (λ it. decimal.of_natural (value it)) known.deref.ensures.value
+    ∙ ap decimal.of_natural (sym known.fields_of-self.is)
+
+abbrev Reads : (radix : ℕ) (text : List ℕ) → Option ℤ → Type 0
+Reads radix text result = elim result [
+      Some z ↦ ReadsAsInteger radix text z
+    | None ↦ (z : ℤ) → ¬ ReadsAsInteger radix text z
+    ]
+
+-- What `digits::parse` says.
+abbrev Parses : (radix : ℕ) (text : List ℕ) → Option (List ℕ) → Type 0
+Parses radix text result = elim result [
+      Some digits ↦ IsNumeral radix text (value digits) × Writes digits (value digits)
+    | None ↦ (n : ℕ) → ¬ IsNumeral radix text n
+    ]
+
+abbrev ReadsNatural : (radix : ℕ) (text : List ℕ) → Option ℕ → Type 0
+ReadsNatural radix text result = elim result [
+      Some n ↦ ReadsAs radix text n
+    | None ↦ (n : ℕ) → ¬ ReadsAs radix text n
+    ]
+
+abbrev AfterMinus : (text : List ℕ) → Option (RefValue (List ℕ)) → Type 0
+AfterMinus text result = elim result [
+      Some rest ↦ text ≡ decimal.minus ∷ rest.now
+    | None ↦ get_or text 0 0 ≢ decimal.minus
+    ]
+
+pub text-impl-BigInt-parse_bytes-returns-else-after_minus :
+    needs.text-impl-BigInt-parse_bytes-returns-else-after_minus-goal
+text-impl-BigInt-parse_bytes-returns-else-after_minus known =
+    let radix = known.args.radix in
+    let text = known.args.text.now in
+    let other = subst (AfterMinus text) known.in-None.is known.after_minus-digits.ensures.value in
+    elim known.match-parse_bytes.branch [
+      inl way ↦
+        let n = way.in-Some-parse_bytes.field-0 in
+        subst (Reads radix text) (sym way.value-is)
+          (inl
+            (n, subst (ReadsNatural radix text) way.in-Some-parse_bytes.is known.parse_bytes.ensures.value,
+              way.of.ensures.value))
+    | inr way ↦
+        subst (Reads radix text) (sym way.value-is)
+          (unread_other other (subst (ReadsNatural radix text) way.in-None-parse_bytes.is
+            known.parse_bytes.ensures.value))
+    ]
+
+pub text-impl-BigInt-parse_bytes-returns : needs.text-impl-BigInt-parse_bytes-returns-goal
+text-impl-BigInt-parse_bytes-returns known =
+    let radix = known.args.radix in
+    let text = known.args.text.now in
+    let rest = known.in-Some.field-0.now in
+    let is = subst (AfterMinus text) known.in-Some.is known.after_minus-digits.ensures.value in
+    elim known.match-parse.branch [
+      inl way ↦
+        let digits = way.in-Some-parse.field-0 in
+        subst (Reads radix text) (sym way.value-is)
+          (inr
+            (rest, value digits, is,
+              (subst (Parses radix rest) way.in-Some-parse.is known.parse.ensures.value).0,
+                way.of-in-Some.ensures.value))
+    | inr way ↦
+        subst (Reads radix text) (sym way.value-is)
+          (unread_negative known.check_radix.ensures.value.1 is
+            (subst (Parses radix rest) way.in-None-parse.is known.parse.ensures.value))
+    ]
+
+abbrev Naturally : (radix : ℕ) (text : List ℕ) → Result ℕ text-ParseBigIntError → Type 0
+Naturally radix text result = ParsesNatural types.Empty radix text result
+
+abbrev Goal : (radix : ℕ) (text : List ℕ) → Result ℤ text-ParseBigIntError → Type 0
+Goal radix text result = ParsesInteger types.Empty radix text result
+
+pub text-impl-BigInt-from_str_radix-returns-else-after_minus :
+    needs.text-impl-BigInt-from_str_radix-returns-else-after_minus-goal
+text-impl-BigInt-from_str_radix-returns-else-after_minus known =
+    let radix = known.args.radix in
+    let text = known.args.text.now in
+    let bytes = known.as_bytes.ensures.same in
+    let other = subst (λ it. get_or it 0 0 ≢ decimal.minus) bytes
+      (subst (AfterMinus known.as_bytes.result.now) known.in-None.is known.after_minus-digits.ensures.value)
+    in
+    elim known.match-from_str_radix.branch [
+      inl way ↦
+        let n = way.in-Ok.field-0 in
+        subst (Goal radix text) (sym way.value-is)
+          (inl
+            (n, subst (Naturally radix text) way.in-Ok.is known.from_str_radix.ensures.value, way.of.ensures.value))
+    | inr way ↦
+        let (none, empty) = subst (Naturally radix text) way.in-Err.is known.from_str_radix.ensures.value in
+        subst (Goal radix text) (sym way.value-is) (unread_other other none, empty_other other empty)
+    ]
+
+pub text-impl-BigInt-from_str_radix-returns : needs.text-impl-BigInt-from_str_radix-returns-goal
+text-impl-BigInt-from_str_radix-returns known =
+    let radix = known.args.radix in
+    let text = known.args.text.now in
+    let rest = known.in-Some.field-0.now in
+    let is = sym known.as_bytes.ensures.same
+      ∙ subst (AfterMinus known.as_bytes.result.now) known.in-Some.is known.after_minus-digits.ensures.value
+    in
+    elim known.match-parse.branch [
+      inl way ↦
+        let digits = way.in-Some-parse.field-0 in
+        subst (Goal radix text) (sym way.value-is)
+          (inr
+            (rest, value digits, is,
+              (subst (Parses radix rest) way.in-Some-parse.is known.parse.ensures.value).0,
+                way.of-in-Some.ensures.value))
+    | inr way ↦
+        subst (Goal radix text) (sym way.value-is)
+          (unread_negative known.check_radix.ensures.value.1 is
+              (subst (Parses radix rest) way.in-None-parse.is known.parse.ensures.value),
+            empty_negative (λ same. cc only same) is (sym known.is_empty.ensures.value ∙ known.if-is_empty.is))
+    ]

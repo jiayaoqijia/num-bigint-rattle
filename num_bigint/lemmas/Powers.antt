@@ -1,0 +1,80 @@
+-- Copyright 2026 The num-bigint-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Powers a bit of the exponent at a time, and square roots.
+
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use two-pow-pos
+from native.Nat use
+    div-add-mod, div-div-eq-div-mul, div-eq_of_lt, mod-lt, mul-le-mul_left, mul-le-mul_right, mul-mod, pow-add, pow-suc,
+    pow-zero
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- The exponent up to a bit, and up to the next one.
+next_bit : (e i : ℕ) → e / 2 ^ i ≡ e / 2 ^ (i + 1) + e / 2 ^ (i + 1) + e / 2 ^ i % 2
+next_bit e i =
+    let half : e / 2 ^ (i + 1) ≡ e / 2 ^ i / 2 =
+      ap (λ it. e / it) (pow-add 2 i 1 ∙ omega only) ∙ sym (div-div-eq-div-mul e (2 ^ i) 2) in
+    omega only (half, div-add-mod (e / 2 ^ i) 2)
+
+pub even_bit : (b e i : ℕ) → e / 2 ^ i % 2 ≡ 0 → b ^ (e / 2 ^ (i + 1)) * b ^ (e / 2 ^ (i + 1)) ≡ b ^ (e / 2 ^ i)
+even_bit b e i is =
+    let k = e / 2 ^ (i + 1) in
+    sym (pow-add b k k) ∙ ap (λ it. b ^ it) {x = k + k} {y = e / 2 ^ i} (omega only (next_bit e i, is))
+
+pub odd_bit : (b e i : ℕ) → e / 2 ^ i % 2 ≡ 1
+    → b ^ (e / 2 ^ (i + 1)) * b ^ (e / 2 ^ (i + 1)) * b ≡ b ^ (e / 2 ^ i)
+odd_bit b e i is =
+    let k = e / 2 ^ (i + 1) in
+    ap (λ it. it * b) (sym (pow-add b k k)) ∙ omega only (pow-suc b (k + k))
+    ∙ ap (λ it. b ^ it) {x = suc (k + k)} {y = e / 2 ^ i} (omega only (next_bit e i, is))
+
+-- Above all bits there is nothing to raise to yet.
+pub nothing_yet : (b e i : ℕ) → e < 2 ^ i → 1 ≡ b ^ (e / 2 ^ i)
+nothing_yet b e i small = sym (pow-zero b) ∙ ap (λ it. b ^ it) (sym (div-eq_of_lt small))
+
+-- The same modulo `m`.
+pub square_mod : (x m : ℕ) → x % m * (x % m) % m ≡ x * x % m
+square_mod x m = sym (mul-mod x x m)
+
+pub times_mod : (x y m : ℕ) → x % m * (y % m) % m ≡ x * y % m
+times_mod x y m = sym (mul-mod x y m)
+
+-- ---- Roots
+
+-- A root of the upper digits, and 1 more, is large enough.
+pub root_from_upper : (n r half : ℕ) → n / 2 ^ (2 * half) < (r + 1) * (r + 1)
+    → n < ((r + 1) * 2 ^ half + 1) * ((r + 1) * 2 ^ half + 1)
+root_from_upper n r half upper =
+    let p = 2 ^ half in
+    let square : 2 ^ (2 * half) ≡ p * p = ap (λ it. 2 ^ it) {y = half + half} (omega only) ∙ pow-add 2 half half in
+    let rest = mod-lt n {m = 2 ^ (2 * half)} (two-pow-pos (2 * half)) in
+    let whole = div-add-mod n (2 ^ (2 * half)) in
+    let wide : n < (r + 1) * (r + 1) * 2 ^ (2 * half) =
+      omega only (rest, whole, mul-le-mul_right (2 ^ (2 * half)) upper) in
+    omega only (wide, ap (λ it. (r + 1) * (r + 1) * it) square)
+
+-- A step of Newton's method from a root that is large enough gives one that is large enough.
+pub root_step : (n x : ℕ) → 0 < x → let y = (n / x + x) / 2 in n < (y + 1) * (y + 1)
+root_step n x more =
+    let q = n / x in
+    let y = (q + x) / 2 in
+    let below : n < x * (q + 1) = omega only (div-add-mod n x, mod-lt n more) in
+    let s = x + (q + 1) in
+    let wide : s ≤ 2 * (y + 1) = omega only (div-add-mod (q + x) 2, mod-lt (q + x) {m = 2} (omega only)) in
+    let squares : s * s ≤ 2 * (y + 1) * (2 * (y + 1)) = omega only (mul-le-mul_right s wide,
+        mul-le-mul_left (2 * (y + 1)) wide) in
+    omega only (below, squares, apart x (q + 1))
+  where
+    apart : (a b : ℕ) → 4 * (a * b) ≤ (a + b) * (a + b)
+    apart a b =
+        let cases : ((d : ℕ) × (b ≡ a + d)) ⊎ ((d : ℕ) × (a ≡ b + d)) =
+              elim split [ inl less ↦ inl (b - a, omega only (less)) | inr more ↦ inr (a - b, omega only (more)) ] in
+        elim cases [
+          inl (d, is) ↦ subst (λ b. 4 * (a * b) ≤ (a + b) * (a + b)) (sym is) (omega only)
+        | inr (d, is) ↦ subst (λ a. 4 * (a * b) ≤ (a + b) * (a + b)) (sym is) (omega only)
+        ]
+      where
+        split : (a ≤ b) ⊎ (b ≤ a)
+        split = omega only

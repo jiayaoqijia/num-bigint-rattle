@@ -1,0 +1,52 @@
+-- Copyright 2026 The num-bigint-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- A number has one list of digits without zeros at the top.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.digits.specs use AreDigits, IsTrimmed, value
+from Rattle.digits.specs.Lemmas.Places use value-cons
+from Rattle.digits.specs.Lemmas.Values use trimmed_fits, value-nil, weight_def
+from Rattle.num_bigint.specs use digits_of, digits_within
+from native.Bool use eqb
+from native.List use get_or, length
+from native.Nat use le_refl
+from std.Bool use cond, false
+from std.Logic use inl, inr, ◌⊎◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
+
+positive : (x : ℕ) (xs : List ℕ) → IsTrimmed (x ∷ xs) → 0 < value (x ∷ xs)
+positive x xs trimmed =
+    let cases : (value (x ∷ xs) < 1) ⊎ (0 < value (x ∷ xs)) = omega in
+    elim cases [
+        inl none ↦
+          absurd (omega only (trimmed_fits (x ∷ xs) 0 trimmed (omega only (none, weight_def 0))))
+      | inr more ↦ more
+    ]
+
+rest_trimmed : (x : ℕ) (xs : List ℕ) → IsTrimmed (x ∷ xs) → IsTrimmed xs
+rest_trimmed x [] trimmed more = absurd (omega only (more))
+rest_trimmed x (y ∷ ys) trimmed more =
+    let same : length (y ∷ ys) ≡ suc (length (y ∷ ys) - 1) = omega only in
+    subst (λ n. 0 < get_or (x ∷ y ∷ ys) n 0) {x = length (x ∷ y ∷ ys) - 1} {y = suc (length (y ∷ ys) - 1)}
+      (omega only) (trimmed (omega only))
+
+within : (most : ℕ) (xs : List ℕ) → AreDigits xs → IsTrimmed xs → value xs ≤ most → digits_within most (value xs) ≡ xs
+within zero [] _ _ _ = refl
+within zero (x ∷ xs) _ trimmed few = absurd (omega only (positive x xs trimmed, few))
+within (suc most) [] _ _ _ = ap (digits_within (suc most)) value-nil
+within (suc most) (x ∷ xs) digits trimmed few =
+    let is = value-cons x xs in
+    let more = positive x xs trimmed in
+    let some_there : eqb (value (x ∷ xs)) 0 ≡ false = grind only (more) in
+    let here : value (x ∷ xs) % 2 ^ 64 ≡ x = omega only (is, digits 0) in
+    let there : value (x ∷ xs) / 2 ^ 64 ≡ value xs = omega only (is, digits 0) in
+    ap (λ it. cond it [] (value (x ∷ xs) % 2 ^ 64 ∷ digits_within most (value (x ∷ xs) / 2 ^ 64))) some_there
+    ∙ ap (λ it. it ∷ digits_within most (value (x ∷ xs) / 2 ^ 64)) here
+    ∙ ap (λ it. x ∷ digits_within most it) there
+    ∙ ap (λ it. x ∷ it)
+        (within most xs (λ i. digits (suc i)) (rest_trimmed x xs trimmed) (omega only (is, more, few)))
+
+pub digits_unique : (xs : List ℕ) → AreDigits xs → IsTrimmed xs → digits_of (value xs) ≡ xs
+digits_unique xs digits trimmed = within (value xs) xs digits trimmed (le_refl (value xs))

@@ -1,0 +1,182 @@
+-- Copyright 2026 The num-bigint-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The greatest common divisor, and inverses.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌, ◌∣◌
+from Rattle.digits.specs.Lemmas.Moduli use odd_divides
+from Rattle.digits.specs.Lemmas.Values use quotient_of
+from native.Bits use two-pow-pos
+from native.Gcd use dvd-gcd, gcd, gcd-dvd_left, gcd-dvd_right
+from native.Nat use
+    add-mul-mod_self_right, div-add-mod, dvd-add, dvd-add_iff_right, dvd-mod_iff, dvd-mul_right_of_dvd, dvd-zero,
+    dvd_antisymm, dvd_iff_mod-eq-zero, dvd_of_mul-dvd-mul_left, dvd_refl, dvd_trans, mod-add-mod, mod-eq_of_lt, mod-lt,
+    mul-dvd-mul_left, mul-mod-mod, mul-mod_left, pos_of_dvd_of_pos, pow-add, zero-mod
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, not, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub gcd_is : (a b g : ℕ) → g ∣ a → g ∣ b → ((c : ℕ) → c ∣ a → c ∣ b → c ∣ g) → gcd a b ≡ g
+gcd_is a b g on_a on_b most = dvd_antisymm (most (gcd a b) (gcd-dvd_left a b) (gcd-dvd_right a b))
+    (dvd-gcd g a b on_a on_b)
+
+pub gcd_of_zero : (b : ℕ) → gcd 0 b ≡ b
+gcd_of_zero b = gcd_is 0 b b (dvd-zero b) (dvd_refl b) λ _ _ on. on
+
+pub gcd_comm : (a b : ℕ) → gcd a b ≡ gcd b a
+gcd_comm a b = gcd_is a b (gcd b a) (gcd-dvd_right b a) (gcd-dvd_left b a) λ c on_a on_b. dvd-gcd c b a on_b on_a
+
+pub gcd_with_zero : (a : ℕ) → gcd a 0 ≡ a
+gcd_with_zero a = gcd_comm a 0 ∙ gcd_of_zero a
+
+pub gcd_same : (a : ℕ) → gcd a a ≡ a
+gcd_same a = gcd_is a a a (dvd_refl a) (dvd_refl a) λ _ on _. on
+
+-- A step of Euclid's.
+pub gcd_rest : (a b : ℕ) → gcd b (a % b) ≡ gcd a b
+gcd_rest a b =
+    let on_b = gcd-dvd_right a b in
+    gcd_is b (a % b) (gcd a b) on_b ((dvd-mod_iff (gcd a b) on_b).1 (gcd-dvd_left a b))
+      λ c on_b on_rest. dvd-gcd c a b ((dvd-mod_iff c on_b).0 on_rest) on_b
+
+odd_of : {c b : ℕ} → b % 2 ≡ 1 → c ∣ b → c % 2 ≡ 1
+odd_of {c} {b} odd on_b =
+    let cases : (c % 2 ≡ 0) ⊎ (c % 2 ≡ 1) = omega only in
+    elim cases [
+      inl even ↦
+        absurd (omega only (odd, (dvd_iff_mod-eq-zero 2).0 (dvd_trans 2 ((dvd_iff_mod-eq-zero 2).1 even) on_b)))
+    | inr is ↦ is
+    ]
+
+-- With an odd number, a factor that is a power of 2 counts for nothing.
+gcd_of_odd : (a b j : ℕ) → a % 2 ≡ 1 → gcd a (b * 2 ^ j) ≡ gcd a b
+gcd_of_odd a b j odd =
+    let g = gcd a b in
+    gcd_is a (b * 2 ^ j) g (gcd-dvd_left a b) (dvd-mul_right_of_dvd g (gcd-dvd_right a b) (2 ^ j))
+      λ c on_a on_both. dvd-gcd c a b on_a
+        (odd_divides j b (odd_of odd on_a) (subst (λ it. c ∣ it) {x = b * 2 ^ j} {y = 2 ^ j * b} (omega only) on_both))
+
+-- A step of the binary method: the difference of two odd numbers, without its factors 2.
+pub gcd_less : (a b m j : ℕ) → b % 2 ≡ 1 → b ≤ a → a - b ≡ m * 2 ^ j → gcd m b ≡ gcd a b
+gcd_less a b m j odd enough is =
+    gcd_comm m b ∙ sym (gcd_of_odd b m j odd)
+    ∙ gcd_is b (m * 2 ^ j) (gcd a b) (gcd-dvd_right a b)
+        ((dvd-add_iff_right (gcd a b) (gcd-dvd_right a b)).1
+          (subst (λ it. gcd a b ∣ it) {x = a} {y = b + m * 2 ^ j} (omega only (enough, is)) (gcd-dvd_left a b)))
+        λ c on_b on_both. dvd-gcd c a b
+          (subst (λ it. c ∣ it) {x = b + m * 2 ^ j} {y = a} (omega only (enough, is)) (dvd-add c on_b on_both)) on_b
+
+gcd_scaled : (a b w : ℕ) → 0 < w → gcd (w * a) (w * b) ≡ w * gcd a b
+gcd_scaled a b w more =
+    let g = gcd a b in
+    let whole = gcd (w * a) (w * b) in
+    let on_whole : w ∣ whole =
+      dvd-gcd w (w * a) (w * b) (dvd-mul_right_of_dvd w (dvd_refl w) a) (dvd-mul_right_of_dvd w (dvd_refl w) b) in
+    let h = whole / w in
+    let is : w * h ≡ whole = omega only (div-add-mod whole w, (dvd_iff_mod-eq-zero w).0 on_whole) in
+    let on_a : h ∣ a =
+      dvd_of_mul-dvd-mul_left h more (subst (λ it. it ∣ w * a) (sym is) (gcd-dvd_left (w * a) (w * b))) in
+    let on_b : h ∣ b =
+      dvd_of_mul-dvd-mul_left h more (subst (λ it. it ∣ w * b) (sym is) (gcd-dvd_right (w * a) (w * b))) in
+    gcd_is (w * a) (w * b) (w * g) (widened (gcd-dvd_left a b)) (widened (gcd-dvd_right a b))
+      λ c c_a c_b. dvd_trans c (dvd-gcd c (w * a) (w * b) c_a c_b)
+        (subst (λ it. it ∣ w * g) is (widened (dvd-gcd h a b on_a on_b)))
+  where
+    widened : {m n : ℕ} → m ∣ n → w * m ∣ w * n
+    widened {m} {n} on = mul-dvd-mul_left m w on
+
+-- Two numbers whose factors 2 were taken out.
+pub gcd_with_twos : (a b i j : ℕ) → a % 2 ≡ 1 → b % 2 ≡ 1
+    → gcd (a * 2 ^ i) (b * 2 ^ j) ≡ gcd a b * 2 ^ cond (ltb i j) i j
+gcd_with_twos a b i j odd_a odd_b =
+    let cases : (i < j) ⊎ (j ≤ i) = omega only in
+    elim cases [
+      inl less ↦ go a b i j odd_a (omega only (less)) ∙ ap (λ it. gcd a b * 2 ^ it) (grind only (less))
+    | inr more ↦
+        gcd_comm (a * 2 ^ i) (b * 2 ^ j) ∙ go b a j i odd_b more ∙ ap (λ it. it * 2 ^ j) (gcd_comm b a)
+        ∙ ap (λ it. gcd a b * 2 ^ it) (grind only (more))
+    ]
+  where
+    go : (a b i j : ℕ) → a % 2 ≡ 1 → i ≤ j → gcd (a * 2 ^ i) (b * 2 ^ j) ≡ gcd a b * 2 ^ i
+    go a b i j odd less =
+        let parts : 2 ^ j ≡ 2 ^ i * 2 ^ (j - i) =
+          ap (λ it. 2 ^ it) {x = j} {y = i + (j - i)} (omega only (less)) ∙ pow-add 2 i (j - i) in
+        let left : a * 2 ^ i ≡ 2 ^ i * a = omega only in
+        let right : b * 2 ^ j ≡ 2 ^ i * (b * 2 ^ (j - i)) = ap (λ it. b * it) parts ∙ omega only in
+        ap (λ it. gcd it (b * 2 ^ j)) left ∙ ap (λ it. gcd (2 ^ i * a) it) right
+        ∙ gcd_scaled a (b * 2 ^ (j - i)) (2 ^ i) (two-pow-pos i)
+        ∙ ap (λ it. 2 ^ i * it) (gcd_of_odd a b (j - i) odd) ∙ omega only
+
+-- A number that isn't 0 has a common divisor with every other.
+pub gcd_more : (a b : ℕ) → 0 < a → 0 < gcd a b
+gcd_more a b more = pos_of_dvd_of_pos (gcd-dvd_left a b) more
+
+pub lcm_is : (a b : ℕ) → 0 < a → a / gcd a b * b ≡ a * b / gcd a b
+lcm_is a b more =
+    let g = gcd a b in
+    let k = a / g in
+    let whole : k * g ≡ a = omega only (div-add-mod a g, (dvd_iff_mod-eq-zero g).0 (gcd-dvd_left a b)) in
+    sym (ap (λ it. it * b / g) (sym whole) ∙ ap (λ it. it / g) {x = k * g * b} {y = 0 + k * b * g} (omega only)
+      ∙ quotient_of (k * b) 0 (gcd_more a b more))
+
+-- ---- Inverses
+
+-- What Euclid's method keeps when it looks for the inverse of `a` modulo `m`.
+abbrev pub Halfway : (a m : ℕ) (is_negative : Bool) (other rest before factor : ℕ) → Type 0
+Halfway a m true other rest before factor =
+    ((a * before + other) % m ≡ 0) × (a * factor % m ≡ rest % m)
+Halfway a m false other rest before factor =
+    (a * before % m ≡ other % m) × ((a * factor + rest) % m ≡ 0)
+
+added : {m x y : ℕ} (z : ℕ) → x % m ≡ y % m → (x + z) % m ≡ (y + z) % m
+added {m} {x} {y} z same =
+    sym (mod-add-mod x m z) ∙ ap (λ it. (it + z) % m) same ∙ mod-add-mod y m z
+
+swapped : {m x y : ℕ} (q z : ℕ) → x % m ≡ y % m → (q * x + z) % m ≡ (q * y + z) % m
+swapped {m} {x} {y} q z same =
+    added z (sym (mul-mod-mod q x m) ∙ ap (λ it. q * it % m) same ∙ mul-mod-mod q y m)
+
+pub start : (a m : ℕ) → 0 < m → Halfway a m true m (a % m) 0 1
+start a m more =
+    (ap (λ it. it % m) {x = a * 0 + m} {y = 1 * m} (omega only) ∙ mul-mod_left 1 m,
+      ap (λ it. it % m) {x = a * 1} {y = a} (omega only) ∙ sym (mod-eq_of_lt (mod-lt a more)))
+
+pub step : {a m other rest before factor : ℕ} (is_negative : Bool) (q next : ℕ)
+    → other ≡ q * rest + next → Halfway a m is_negative other rest before factor
+    → Halfway a m (not is_negative) rest next factor (before + q * factor)
+step {a} {m} {other} {rest} {before} {factor} true q next is (first, second) = (second,
+    ap (λ it. it % m) {x = a * (before + q * factor) + next} {y = q * (a * factor) + (a * before + next)} (omega only)
+    ∙ swapped q (a * before + next) second ∙ ap (λ it. it % m) (omega only (is)) ∙ first)
+step {a} {m} {other} {rest} {before} {factor} false q next is (first, second) = (second,
+    ap (λ it. it % m) {x = a * (before + q * factor)} {y = a * before + q * (a * factor)} (omega only)
+    ∙ added (q * (a * factor)) first
+    ∙ ap (λ it. it % m) {x = other + q * (a * factor)} {y = q * (a * factor + rest) + next} (omega only (is))
+    ∙ swapped q next (second ∙ sym (zero-mod m)) ∙ ap (λ it. it % m) {x = q * 0 + next} {y = next} (omega only))
+
+pub found_inverse : {a m before factor : ℕ} (is_negative : Bool) → 0 < m
+    → Halfway a m is_negative 1 0 before factor
+    → let it = cond is_negative (cond (eqb (before % m) 0) (before % m) (m - before % m)) (before % m) in
+      (it < m) × (a * it % m ≡ 1 % m)
+found_inverse {a} {m} {before} false more (first, _) =
+    (mod-lt before more, mul-mod-mod a before m ∙ first)
+found_inverse {a} {m} {before} true more (first, _) =
+    let b = before % m in
+    let cases : (b ≡ 0) ⊎ (0 < b) = omega only in
+    let is : (a * b + 1) % m ≡ 0 = added 1 (mul-mod-mod a before m) ∙ first in
+    elim cases [
+      inl none ↦
+        subst (λ it. (it < m) × (a * it % m ≡ 1 % m)) (grind only (none) ∙ refl)
+          (mod-lt before more,
+            ap (λ it. a * it % m) none ∙ ap (λ it. it % m) {x = a * 0} {y = 0} (omega only) ∙ zero-mod m
+            ∙ sym is ∙ ap (λ it. (a * it + 1) % m) none ∙ ap (λ it. it % m) {x = a * 0 + 1} {y = 1} (omega only))
+    | inr some_rest ↦
+        subst (λ it. (it < m) × (a * it % m ≡ 1 % m)) (grind only (some_rest) ∙ refl)
+          (omega only (more, some_rest),
+            let within = mod-lt before more in
+            sym (added {x = a * b + 1} {y = 0} (a * (m - b)) (is ∙ sym (zero-mod m))
+                ∙ ap (λ it. it % m) {x = 0 + a * (m - b)} {y = a * (m - b)} (omega only))
+            ∙ ap (λ it. it % m) {x = a * b + 1 + a * (m - b)} {y = 1 + a * m}
+              (omega only (ap (λ it. a * it) {x = b + (m - b)} {y = m} (omega only (within))))
+            ∙ add-mul-mod_self_right 1 a m)
+    ]

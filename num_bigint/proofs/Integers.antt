@@ -1,0 +1,104 @@
+-- Copyright 2026 The num-bigint-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Powers and inverses of integers.
+from RattleGenerated.Prelude use ThisTarget
+mod Integers {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+use Rattle.num_bigint.crate.needs {𝓁} as needs
+from Rattle.num_bigint.specs use gcd, mod_floor, signed
+from Rattle.num_bigint.specs.Lemmas.Integers use IsInverse, inverted, magnitude_signed, raised, raised_mod
+from RattleGenerated.Prelude use None, Option, Some, inl, inr, ◌≤ℤ◌
+from RattleIntegers.Integer use magnitude, pos, ℤ
+from native.Bool use eqb
+from std.Bool use Bool, ◌&&◌
+from std.Logic use ◌≢◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub signed-impl-BigInt-pow-returns : needs.signed-impl-BigInt-pow-returns-goal
+signed-impl-BigInt-pow-returns known =
+    let s = known.fields_of-self.is_negative in
+    let odd : known.after-if-is_negative.value ≡ (s && eqb (known.args.exponent % 2) 1) =
+      elim known.after-if-is_negative.branch [
+          inl way ↦ way.value-is ∙ grind only (way.if-is_negative.is, way.if-exponent-eq1.is)
+        | inr way ↦ way.value-is ∙ elim way.not-then-is_negative.branch [
+              inl off ↦ grind only (off.if-is_negative.is)
+            | inr even ↦ grind only (even.if-exponent-eq1.is)
+          ]
+      ]
+    in
+    known.of.ensures.value
+    ∙ ap (signed known.after-if-is_negative.value) known.pow.ensures.value
+    ∙ raised s known.args.self.now known.fields_of-self.magnitude known.args.exponent known.after-if-is_negative.value
+        known.fields_of-self.is odd
+
+pub signed-impl-BigInt-modpow-returns : needs.signed-impl-BigInt-modpow-returns-goal
+signed-impl-BigInt-modpow-returns known =
+    let s = known.fields_of-self.is_negative in
+    let t = known.fields_of-modulus.is_negative in
+    let n = known.fields_of-self.magnitude in
+    let e = known.fields_of-exponent.magnitude in
+    let m = known.fields_of-modulus.magnitude in
+    let exponent_is : known.args.exponent.now ≡ pos e =
+      known.fields_of-exponent.is ∙ ap (λ it. signed it e) known.assert!if-not-is_negative.is
+    in
+    let odd : known.after-if-is_negative.is_negative ≡ (s && eqb (e % 2) 1) =
+      let parity : (r : Bool) → r ≡ eqb (magnitude known.args.exponent.now % 2) 1 → r ≡ eqb (e % 2) 1 =
+        λ r is. is ∙ ap (λ it. eqb (magnitude it % 2) 1) exponent_is
+      in
+      elim known.after-if-is_negative.branch [
+          inl way ↦
+            way.is_negative-is
+            ∙ grind only (way.if-is_negative.is, parity way.is_odd.result way.is_odd.ensures.value, way.if-is_odd.is)
+        | inr way ↦
+            way.is_negative-is ∙ elim way.not-then-is_negative.branch [
+              inl off ↦ grind only (off.if-is_negative.is)
+            | inr even ↦ grind only (parity even.is_odd.result even.is_odd.ensures.value, even.if-is_odd.is)
+          ]
+      ]
+    in
+    (subst (λ it. pos 0 ≤ℤ it) (sym exponent_is) omega, known.mod_floor.ensures.value.0,
+      known.mod_floor.ensures.value.1
+      ∙ ap (λ it. mod_floor it known.args.modulus.now)
+          (known.of.ensures.value
+            ∙ ap (signed known.after-if-is_negative.is_negative) known.modpow-power.ensures.value.1)
+      ∙ raised_mod s t known.args.self.now known.args.exponent.now known.args.modulus.now n e m
+          known.after-if-is_negative.is_negative known.modpow-power.ensures.value.0 known.fields_of-self.is exponent_is
+          known.fields_of-modulus.is odd)
+
+abbrev Inverts : (n m : ℕ) → Option ℕ → Type 0
+Inverts n m result = elim result [ Some it ↦ it < m × (n * it % m ≡ 1 % m) | None ↦ gcd n m ≢ 1 ]
+
+abbrev Goal : (a c : ℤ) → Option ℤ → Type 0
+Goal a c result = elim result [ Some it ↦ IsInverse a c it | None ↦ gcd (magnitude a) (magnitude c) ≢ 1 ]
+
+pub signed-impl-BigInt-modinv-returns : needs.signed-impl-BigInt-modinv-returns-goal
+signed-impl-BigInt-modinv-returns known =
+    let s = known.fields_of-self.is_negative in
+    let t = known.fields_of-modulus.is_negative in
+    let a = known.args.self.now in
+    let c = known.args.modulus.now in
+    let n = known.fields_of-self.magnitude in
+    let m = known.fields_of-modulus.magnitude in
+    let more = known.modinv.ensures.value.0 in
+    let c_is = known.fields_of-modulus.is in
+    let not_zero : c ≢ pos 0 =
+      λ is. absurd (omega only (more, sym (magnitude_signed t m) ∙ ap magnitude (sym c_is ∙ is)))
+    in
+    (not_zero, elim known.match-modinv.branch [
+        inl way ↦
+          let b = way.in-Some.field-0 in
+          let is = subst (Inverts n m) way.in-Some.is known.modinv.ensures.value.1 in
+          let same : way.mod_floor.result ≡ mod_floor (signed s b) c =
+            way.mod_floor.ensures.value.1 ∙ ap (λ it. mod_floor it c) way.of.ensures.value
+          in
+          subst (Goal a c) (sym way.value-is)
+            (subst (IsInverse a c) (sym same) (inverted s t a c n b m more known.fields_of-self.is c_is is.1))
+      | inr way ↦
+          let none_is = subst (Inverts n m) way.in-None.is known.modinv.ensures.value.1 in
+          subst (Goal a c) (sym way.value-is) λ is.
+            none_is
+              (sym (ap (λ it. gcd it m) (ap magnitude known.fields_of-self.is ∙ magnitude_signed s n))
+                ∙ ap (gcd (magnitude a)) (sym (ap magnitude c_is ∙ magnitude_signed t m)) ∙ is)
+      ])

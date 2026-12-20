@@ -1,0 +1,298 @@
+// Copyright 2026 The num-bigint-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! An integer: a sign and a natural number.
+
+use std::marker::Model;
+use std::ops::Neg;
+
+use crate::BigUint;
+
+/// The sign of an integer. 0 has `NoSign`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Sign {
+    Minus,
+    NoSign,
+    Plus,
+}
+
+impl Neg for Sign {
+    type Output = Sign;
+
+    ghost gives = { λ it result. result ≡ specs.opposite it };
+
+    #[inline]
+    fn neg(self) -> Sign {
+        match self {
+            Sign::Minus => Sign::Plus,
+            Sign::NoSign => Sign::NoSign,
+            Sign::Plus => Sign::Minus,
+        }
+    }
+}
+
+/// An integer. 0 is never negative.
+pub struct BigInt {
+    pub(crate) is_negative: bool,
+    pub(crate) magnitude: BigUint,
+
+    ghost one_zero: { is_negative ≡ true → 0 < magnitude },
+}
+
+impl Model for BigInt {
+    ghost Value = { ℤ };
+    ghost BigInt = { λ is_negative magnitude. specs.signed is_negative magnitude };
+}
+
+impl Drop for BigInt {
+    fn drop(&mut self);
+}
+
+impl BigInt {
+    /// 0
+    pub const ZERO: BigInt = BigInt { is_negative: false, magnitude: BigUint::ZERO };
+
+    /// `-magnitude` or `magnitude`
+    #[inline]
+    pub(crate) fn of(is_negative: bool, magnitude: BigUint) -> BigInt
+        ensures { result ≡ specs.signed is_negative magnitude }
+    {
+        let is_negative = is_negative && !magnitude.is_zero();
+        BigInt { is_negative, magnitude }
+    }
+
+    /// 0
+    #[inline]
+    pub fn zero() -> BigInt
+        ensures { result ≡ pos 0 }
+    {
+        BigInt::of(false, BigUint::zero())
+    }
+
+    /// 1
+    #[inline]
+    pub fn one() -> BigInt
+        ensures { result ≡ pos 1 }
+    {
+        BigInt::of(false, BigUint::one())
+    }
+
+    #[inline]
+    pub fn is_zero(&self) -> bool
+        ensures { result ≡ specs.is_int self.now (pos 0) }
+    {
+        self.magnitude.is_zero()
+    }
+
+    #[inline]
+    pub fn is_one(&self) -> bool
+        ensures { result ≡ specs.is_int self.now (pos 1) }
+    {
+        !self.is_negative && self.magnitude.is_one()
+    }
+
+    #[inline]
+    pub fn set_zero(&mut self)
+        ensures { self.new ≡ pos 0 }
+    {
+        *self = BigInt::zero();
+    }
+
+    #[inline]
+    pub fn set_one(&mut self)
+        ensures { self.new ≡ pos 1 }
+    {
+        *self = BigInt::one();
+    }
+
+    // ---- The sign and the magnitude
+
+    /// The number with this sign and this magnitude. With `NoSign` it is 0.
+    #[inline]
+    pub fn from_biguint(sign: Sign, magnitude: BigUint) -> BigInt
+        ensures { result ≡ specs.with_sign sign magnitude }
+    {
+        match sign {
+            Sign::Minus => BigInt::of(true, magnitude),
+            Sign::NoSign => BigInt::zero(),
+            Sign::Plus => BigInt::of(false, magnitude),
+        }
+    }
+
+    #[inline]
+    pub fn sign(&self) -> Sign
+        ensures { result ≡ specs.sign self.now }
+    {
+        if self.is_negative {
+            Sign::Minus
+        } else if self.magnitude.is_zero() {
+            Sign::NoSign
+        } else {
+            Sign::Plus
+        }
+    }
+
+    #[inline]
+    pub fn magnitude(&self) -> &BigUint
+        ensures { result.now ≡ specs.magnitude self.now }
+    {
+        &self.magnitude
+    }
+
+    #[inline]
+    pub fn into_parts(self) -> (Sign, BigUint)
+        ensures { (result.0 ≡ specs.sign self) × (result.1 ≡ specs.magnitude self) }
+    {
+        let sign = self.sign();
+        let BigInt { is_negative: _, magnitude } = self;
+        (sign, magnitude)
+    }
+
+    /// The same number, if it isn't negative.
+    pub fn to_biguint(&self) -> Option<BigUint>
+        ensures { specs.int.SomeIf result (pos 0 ≤ℤ self.now) (specs.magnitude self.now) }
+    {
+        if self.is_negative { None } else { Some(self.magnitude.clone()) }
+    }
+
+    /// The same number, if it isn't negative.
+    pub fn into_biguint(self) -> Option<BigUint>
+        ensures { specs.int.SomeIf result (pos 0 ≤ℤ self) (specs.magnitude self) }
+    {
+        let BigInt { is_negative, magnitude } = self;
+        if is_negative { None } else { Some(magnitude) }
+    }
+
+    #[inline]
+    pub fn is_negative(&self) -> bool
+        ensures { result ≡ specs.ltb_ℤ self.now (pos 0) }
+    {
+        self.is_negative
+    }
+
+    #[inline]
+    pub fn is_positive(&self) -> bool
+        ensures { result ≡ specs.ltb_ℤ (pos 0) self.now }
+    {
+        !self.is_negative && !self.magnitude.is_zero()
+    }
+
+    pub fn abs(&self) -> BigInt
+        ensures { result ≡ pos (specs.magnitude self.now) }
+    {
+        BigInt::of(false, self.magnitude.clone())
+    }
+
+    /// 1, 0 or -1
+    pub fn signum(&self) -> BigInt
+        ensures { result ≡ specs.int.signum self.now }
+    {
+        if self.is_negative {
+            BigInt::of(true, BigUint::one())
+        } else if self.magnitude.is_zero() {
+            BigInt::zero()
+        } else {
+            BigInt::one()
+        }
+    }
+
+    // ---- Digits and bytes of the magnitude
+
+    /// The number with this sign and these digits in base 2^32, the lowest first.
+    pub fn new(sign: Sign, digits: Vec<u32>) -> BigInt
+        ensures { result ≡ specs.with_sign sign (specs.lowest_first (2 ^ 32) digits) }
+    {
+        BigInt::from_biguint(sign, BigUint::new(digits))
+    }
+
+    /// The number with this sign and these digits in base 2^32, the lowest first.
+    pub fn from_slice(sign: Sign, slice: &[u32]) -> BigInt
+        ensures { result ≡ specs.with_sign sign (specs.lowest_first (2 ^ 32) slice.now) }
+    {
+        BigInt::from_biguint(sign, BigUint::from_slice(slice))
+    }
+
+    /// Gives the number this sign and these digits in base 2^32, the lowest first.
+    pub fn assign_from_slice(&mut self, sign: Sign, slice: &[u32])
+        ensures { self.new ≡ specs.with_sign sign (specs.lowest_first (2 ^ 32) slice.now) }
+    {
+        *self = BigInt::from_slice(sign, slice);
+    }
+
+    /// The sign, and the digits in base 2^32, the lowest first, with no zeros at the top. 0 has none.
+    pub fn to_u32_digits(&self) -> (Sign, Vec<u32>)
+        ensures {
+            (result.0 ≡ specs.sign self.now) × specs.IsTrimmed result.1
+            × (specs.lowest_first (2 ^ 32) result.1 ≡ specs.magnitude self.now)
+        }
+    {
+        (self.sign(), self.magnitude.to_u32_digits())
+    }
+
+    /// The sign, and the digits in base 2^64, the lowest first, with no zeros at the top. 0 has none.
+    pub fn to_u64_digits(&self) -> (Sign, Vec<u64>)
+        ensures {
+            (result.0 ≡ specs.sign self.now) × specs.IsTrimmed result.1
+            × (specs.lowest_first (2 ^ 64) result.1 ≡ specs.magnitude self.now)
+        }
+    {
+        (self.sign(), self.magnitude.to_u64_digits())
+    }
+
+    /// The number with this sign and these bytes, the lowest first.
+    pub fn from_bytes_le(sign: Sign, bytes: &[u8]) -> BigInt
+        ensures { result ≡ specs.with_sign sign (specs.lowest_first 256 bytes.now) }
+    {
+        BigInt::from_biguint(sign, BigUint::from_bytes_le(bytes))
+    }
+
+    /// The number with this sign and these bytes, the highest first.
+    pub fn from_bytes_be(sign: Sign, bytes: &[u8]) -> BigInt
+        ensures { result ≡ specs.with_sign sign (specs.highest_first 256 bytes.now) }
+    {
+        BigInt::from_biguint(sign, BigUint::from_bytes_be(bytes))
+    }
+
+    /// The sign and the bytes, the lowest first, with no zeros at the top. 0 is one zero.
+    pub fn to_bytes_le(&self) -> (Sign, Vec<u8>)
+        ensures { (result.0 ≡ specs.sign self.now) × specs.IsLowestFirst 256 result.1 (specs.magnitude self.now) }
+    {
+        (self.sign(), self.magnitude.to_bytes_le())
+    }
+
+    /// The sign and the bytes, the highest first, with no zeros at the top. 0 is one zero.
+    pub fn to_bytes_be(&self) -> (Sign, Vec<u8>)
+        ensures { (result.0 ≡ specs.sign self.now) × specs.IsHighestFirst 256 result.1 (specs.magnitude self.now) }
+    {
+        (self.sign(), self.magnitude.to_bytes_be())
+    }
+
+    /// How many bits it takes to write the magnitude.
+    #[inline]
+    pub fn bits(&self) -> u64
+        ensures { specs.IsWidth result (specs.magnitude self.now) }
+    {
+        self.magnitude.bits()
+    }
+
+    /// How many zeros stand below the lowest 1. 0 has no 1.
+    pub fn trailing_zeros(&self) -> Option<u64>
+        ensures { specs.bits.IsLowestOne result (specs.magnitude self.now) }
+    {
+        self.magnitude.trailing_zeros()
+    }
+
+    #[inline]
+    pub fn is_even(&self) -> bool
+        ensures { result ≡ eqb (specs.magnitude self.now % 2) 0 }
+    {
+        self.magnitude.is_even()
+    }
+
+    #[inline]
+    pub fn is_odd(&self) -> bool
+        ensures { result ≡ eqb (specs.magnitude self.now % 2) 1 }
+    {
+        self.magnitude.is_odd()
+    }
+}

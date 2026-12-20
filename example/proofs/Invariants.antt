@@ -1,0 +1,23 @@
+-- Copyright 2026 The num-bigint-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from RattleIntegers.Integer use ◌+ℤ◌
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+use Rattle.example.crate.given {𝓁} as asked_for
+use Rattle.example.specs as specs
+from Rattle.example.specs use sum
+from std.Path use ◌≡◌
+
+abbrev pub factorial : asked_for.factorial-given
+factorial = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.product ≡ specs.factorial now.i);
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub mean : asked_for.mean-given
+mean = record {
+  loop-number = λ now. now.sum +ℤ sum now.number-iterator ≡ sum now.numbers.now;
+}

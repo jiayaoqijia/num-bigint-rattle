@@ -1,0 +1,129 @@
+// Copyright 2026 The num-bigint-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Copying and comparing.
+
+use std::cmp::Ordering;
+use std::hash::{Hash, Hasher};
+
+use crate::{BigInt, BigUint};
+
+/// 0
+impl Default for BigUint {
+    ghost is_default = { λ it. it ≡ 0 };
+
+    #[inline]
+    fn default() -> BigUint {
+        BigUint::zero()
+    }
+}
+
+impl Clone for BigUint {
+    ghost is_clone = { specs.clone.Equal };
+    ghost exact = { specs.clone.always };
+
+    #[inline]
+    fn clone(&self) -> BigUint {
+        BigUint { digits: self.digits.clone() }
+    }
+}
+
+impl PartialEq for BigUint {
+    ghost eq = { λ x y. specs.cmp.is_eq (specs.cmp.nat_cmp x y) };
+
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for BigUint {}
+
+impl PartialOrd for BigUint {
+    ghost partial_cmp = { λ x y. Some (specs.cmp.nat_cmp x y) };
+
+    #[inline]
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for BigUint {
+    ghost cmp = { specs.cmp.nat_cmp };
+
+    #[inline]
+    fn cmp(&self, other: &Self) -> Ordering {
+        digits::compare(&self.digits, &other.digits)
+    }
+}
+
+impl Hash for BigUint {
+    ghost hash = { specs.hash_natural };
+
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.digits.hash(state);
+    }
+}
+
+/// 0
+impl Default for BigInt {
+    ghost is_default = { λ it. it ≡ pos 0 };
+
+    #[inline]
+    fn default() -> BigInt {
+        BigInt::zero()
+    }
+}
+
+impl Clone for BigInt {
+    ghost is_clone = { specs.clone.Equal };
+    ghost exact = { specs.clone.always };
+
+    #[inline]
+    fn clone(&self) -> BigInt {
+        BigInt { is_negative: self.is_negative, magnitude: self.magnitude.clone() }
+    }
+}
+
+impl PartialEq for BigInt {
+    ghost eq = { λ x y. specs.cmp.is_eq (specs.cmp.int_cmp x y) };
+
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for BigInt {}
+
+impl PartialOrd for BigInt {
+    ghost partial_cmp = { λ x y. Some (specs.cmp.int_cmp x y) };
+
+    #[inline]
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for BigInt {
+    ghost cmp = { specs.cmp.int_cmp };
+
+    #[inline]
+    fn cmp(&self, other: &Self) -> Ordering {
+        match (self.is_negative, other.is_negative) {
+            (false, false) => self.magnitude.cmp(&other.magnitude),
+            (false, true) => Ordering::Greater,
+            (true, false) => Ordering::Less,
+            (true, true) => other.magnitude.cmp(&self.magnitude),
+        }
+    }
+}
+
+impl Hash for BigInt {
+    ghost hash = { specs.hash_integer };
+
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.is_negative.hash(state);
+        self.magnitude.hash(state);
+    }
+}

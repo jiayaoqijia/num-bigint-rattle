@@ -1,0 +1,349 @@
+-- Copyright 2026 The num-bigint-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Powers, roots and common divisors.
+from RattleGenerated.Prelude use ThisTarget
+mod Raising {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use log2, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.core.specs.Numbers.Bits as bits
+from Rattle.core.specs.Numbers.Int use SomeIf
+use Rattle.core.specs.Traits.Cmp as cmp
+use Rattle.num_bigint.crate.needs {𝓁} as needs
+from Rattle.num_bigint.specs use IsWidth, gcd
+from Rattle.num_bigint.specs.Lemmas.Divisors use
+    Halfway, found_inverse, gcd_less, gcd_more, gcd_of_zero, gcd_rest, gcd_same, gcd_comm, gcd_with_twos, gcd_with_zero,
+    lcm_is, start, step
+from Rattle.num_bigint.specs.Lemmas.Powers use
+    even_bit, nothing_yet, odd_bit, root_from_upper, root_step, square_mod, times_mod
+from native.Bits use lt-log2_self, two-pow-le-two-pow, test_bit_def, two-pow-pos
+from native.Bool use eqb, eqb-eq-true_iff, ltb
+from native.Nat use div-add-mod, mod-lt, mul-le-mul_left, pow-zero
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
+
+-- What `is_zero` says.
+zero_of : {n : ℕ} {is : Bool} → is ≡ eqb n 0 → is ≡ true → n ≡ 0
+zero_of {n} said yes_it_is = (eqb-eq-true_iff n 0).0 (sym said ∙ yes_it_is)
+
+nonzero : {n : ℕ} {is : Bool} → is ≡ eqb n 0 → is ≡ false → 0 < n
+nonzero {n} said not_it = more n (sym said ∙ not_it)
+  where
+    more : (n : ℕ) → eqb n 0 ≡ false → 0 < n
+    more n is = grind only (is)
+
+-- ---- Powers
+
+short : {e count : ℕ} → bits.LeadingZeros 32 e count → count ≤ 32 → e < 2 ^ (32 - count)
+short {e} {count} zeros within =
+    let cases : (e ≡ 0) ⊎ (0 < e) = omega only in
+    elim cases [
+      inl is_0 ↦
+        subst (λ it. it < 2 ^ (32 - count)) (sym is_0)
+          (subst (λ it. 0 < 2 ^ (32 - it)) (sym (zeros.of_zero is_0)) (omega only (pow-zero 2)))
+    | inr more ↦
+        subst (λ it. e < 2 ^ it) {x = suc (log2 e)} {y = 32 - count} (omega only (zeros.above_one more))
+            (lt-log2_self e)
+    ]
+
+pub powers-impl-BigUint-pow-loop-left-init : needs.powers-impl-BigUint-pow-loop-left-init-goal
+powers-impl-BigUint-pow-loop-left-init known =
+    let zeros = known.leading_zeros.ensures.value in
+    let count = known.leading_zeros.result in
+    let within : count ≤ 32 = counted zeros in
+    (omega only (known.left.is),
+      known.one-power.ensures.value
+      ∙ nothing_yet known.args.self.now known.args.exponent known.left.result
+          (subst (λ it. known.args.exponent < 2 ^ it) (sym known.left.is) (short zeros within)))
+  where
+    counted : {e count : ℕ} → bits.LeadingZeros 32 e count → count ≤ 32
+    counted {e} zeros =
+        let cases : (e ≡ 0) ⊎ (0 < e) = omega only in
+        elim cases [ inl is_0 ↦ omega only (zeros.of_zero is_0) | inr more ↦ omega only (zeros.above_one more) ]
+
+pub powers-impl-BigUint-pow-loop-left-preserved : needs.powers-impl-BigUint-pow-loop-left-preserved-goal
+powers-impl-BigUint-pow-loop-left-preserved known =
+    let (within, so_far) = known.loop-left.invariant in
+    let b = known.args.self.now in
+    let e = known.args.exponent in
+    let i = known.left-2.result in
+    let before : known.loop-left.power ≡ b ^ (e / 2 ^ (i + 1)) =
+      so_far ∙ ap (λ it. b ^ (e / 2 ^ it)) {y = i + 1} (omega only (known.left-2.is, known.loop-left-test.is)) in
+    let squared = known.times-power.ensures.value ∙ ap (λ it. it * it) before in
+    (omega only (within, known.left-2.is),
+      elim known.if-exponent-eq1.branch [
+        inl way ↦
+          way.power-is ∙ way.times-power-then-exponent-eq1.ensures.value ∙ ap (λ it. it * b) squared
+          ∙ odd_bit b e i way.if-exponent-eq1.is
+      | inr way ↦
+          way.power-is ∙ squared
+          ∙ even_bit b e i (other (e / 2 ^ i) way.if-exponent-eq1.is)
+      ])
+  where
+    other : (n : ℕ) → n % 2 ≢ 1 → n % 2 ≡ 0
+    other n differs = grind only (differs, mod-lt n {m = 2} (omega only))
+
+pub powers-impl-BigUint-power_mod-loop-left-init : needs.powers-impl-BigUint-power_mod-loop-left-init-goal
+powers-impl-BigUint-power_mod-loop-left-init known =
+    let wide = known.bits-left.ensures.value in
+    known.modulo-power.ensures.value.1
+    ∙ ap (λ it. it % known.args.modulus.now)
+        (known.one.ensures.value
+          ∙ nothing_yet known.args.self.now known.args.exponent.now known.bits-left.result wide.0)
+
+pub powers-impl-BigUint-power_mod-loop-left-preserved : needs.powers-impl-BigUint-power_mod-loop-left-preserved-goal
+powers-impl-BigUint-power_mod-loop-left-preserved known =
+    let b = known.args.self.now in
+    let e = known.args.exponent.now in
+    let m = known.args.modulus.now in
+    let i = known.left.result in
+    let x = b ^ (e / 2 ^ (i + 1)) in
+    let before : known.loop-left.power ≡ x % m =
+      known.loop-left.invariant
+      ∙ ap (λ it. b ^ (e / 2 ^ it) % m) {y = i + 1} (omega only (known.left.is, known.loop-left-test.is)) in
+    let squared : known.modulo-power-2.result ≡ x * x % m =
+      known.modulo-power-2.ensures.value.1 ∙ ap (λ it. it % m) (known.times.ensures.value ∙ ap (λ it. it * it) before)
+      ∙ square_mod x m in
+    let bit = sym (known.bit.ensures.value ∙ test_bit_def e i) in
+    elim known.if-bit.branch [
+      inl way ↦
+        way.power-is ∙ way.modulo-power-then-bit.ensures.value.1
+        ∙ ap (λ it. it % m)
+            (way.times-then-bit.ensures.value ∙ (λ j. squared j * known.modulo-base.ensures.value.1 j))
+        ∙ times_mod (x * x) b m
+        ∙ ap (λ it. it % m) (odd_bit b e i ((eqb-eq-true_iff (e / 2 ^ i % 2) 1).0 (bit ∙ way.if-bit.is)))
+    | inr way ↦
+        way.power-is ∙ squared ∙ ap (λ it. it % m) (even_bit b e i (off (e / 2 ^ i) (bit ∙ way.if-bit.is)))
+    ]
+  where
+    off : (n : ℕ) → eqb (n % 2) 1 ≡ false → n % 2 ≡ 0
+    off n is = grind only (is, mod-lt n {m = 2} (omega only))
+
+-- ---- Inverses
+
+abbrev IsInverse : (a m : ℕ) → Option ℕ → Type 0
+IsInverse a m result = elim result [
+      some it ↦ it < m × (a * it % m ≡ 1 % m)
+    | none ↦ gcd a m ≢ 1
+    ]
+
+moved : {a m : ℕ} {sign sign' : Bool} {o o' r r' b b' f f' : ℕ}
+    → sign ≡ sign' → o ≡ o' → r ≡ r' → b ≡ b' → f ≡ f' → Halfway a m sign o r b f → Halfway a m sign' o' r' b' f'
+moved {a} {m} p q s t u = transport (λ i. Halfway a m (p i) (q i) (s i) (t i) (u i))
+
+pub powers-impl-BigUint-modinv-loop-rest-init : needs.powers-impl-BigUint-modinv-loop-rest-init-goal
+powers-impl-BigUint-modinv-loop-rest-init known =
+    let a = known.args.self.now in
+    let m = known.args.modulus.now in
+    let other = sym known.clone-other.ensures.value in
+    let (more, rest) = known.modulo-rest.ensures.value in
+    (moved {a = a} {m = m} {sign = true} refl other (sym rest) (sym known.zero-before.ensures.value)
+        (sym known.one-factor.ensures.value) (start a m more),
+      (λ i. gcd (known.clone-other.ensures.value i) (rest i)) ∙ gcd_rest a m)
+
+pub powers-impl-BigUint-modinv-loop-rest-preserved : needs.powers-impl-BigUint-modinv-loop-rest-preserved-goal
+powers-impl-BigUint-modinv-loop-rest-preserved known =
+    let (half, same) = known.loop-rest.invariant in
+    let o = known.loop-rest.other in
+    let r = known.loop-rest.rest in
+    let (more, whole, next) = known.div_rem-quotient.ensures.value in
+    let (q, n) = known.div_rem-quotient.result in
+    (moved (sym known.is_negative.is) refl refl (sym known.swap.ensures.value)
+        (sym (known.swap.ensures.unnamed-2 ∙ known.add_number.ensures.value
+          ∙ ap (λ it. known.loop-rest.before + it) known.times.ensures.value))
+        (step known.loop-rest.is_negative q n
+          (omega only (ap (λ it. it * r) whole, next, div-add-mod o r)) half),
+      ap (gcd r) next ∙ gcd_rest o r ∙ same)
+
+pub powers-impl-BigUint-modinv-returns-then-not-is_one : needs.powers-impl-BigUint-modinv-returns-then-not-is_one-goal
+powers-impl-BigUint-modinv-returns-then-not-is_one known =
+    let one = known.is_one.ensures.value in
+    let (_, same) = known.loop-rest.invariant in
+    let is_0 = zero_of known.is_zero.ensures.value known.loop-rest-test.is in
+    (nonzero known.assert!is_zero.ensures.value known.assert!if-not-is_zero.is,
+      λ is. not_one (sym one ∙ known.if-not-is_one.is)
+        (sym (gcd_with_zero known.loop-rest.other) ∙ ap (gcd known.loop-rest.other) (sym is_0) ∙ same ∙ is))
+  where
+    not_one : {n : ℕ} → eqb n 1 ≡ false → n ≢ 1
+    not_one {n} off is = absurd (cc only (off, ap (λ it. eqb it 1) is))
+
+pub powers-impl-BigUint-modinv-returns : needs.powers-impl-BigUint-modinv-returns-goal
+powers-impl-BigUint-modinv-returns known =
+    let (half, _) = known.loop-rest.invariant in
+    let a = known.args.self.now in
+    let m = known.args.modulus.now in
+    let before = known.loop-rest.before in
+    let (more, reduced) = known.reduce_number.ensures.value in
+    let is_0 = zero_of known.is_zero.ensures.value known.loop-rest-test.is in
+    let one = (eqb-eq-true_iff known.loop-rest.other 1).0 (sym known.is_one.ensures.value ∙ known.if-not-is_one.is) in
+    let (small, is) = found_inverse known.loop-rest.is_negative more (moved refl one is_0 refl refl half) in
+    let it = cond known.loop-rest.is_negative (cond (eqb (before % m) 0) (before % m) (m - before % m)) (before % m) in
+    let given : known.after-if-is_negative.value ≡ some it =
+      elim known.after-if-is_negative.branch [
+        inl way ↦
+          let other : eqb (before % m) 0 ≡ false =
+            ap (λ it. eqb it 0) (sym reduced) ∙ sym way.is_zero-then-is_negative.ensures.value
+                ∙ way.if-not-is_zero.is in
+          way.value-is
+          ∙ ap (λ it. some it)
+              (way.minus.ensures.value.1 ∙ ap (λ it. m - it) reduced
+                ∙ sym (ap (λ it. cond it (cond (eqb (before % m) 0) (before % m) (m - before % m))
+                    (before % m)) way.if-is_negative.is
+                  ∙ ap (λ it. cond it (before % m) (m - before % m)) other))
+      | inr way ↦
+          way.value-is ∙ ap (λ it. some it) (reduced ∙ elim way.not-then-is_negative.branch [
+            inl positive ↦
+              sym (ap (λ it. cond it (cond (eqb (before % m) 0) (before % m) (m - before % m))
+                  (before % m)) positive.if-is_negative.is)
+          | inr negative ↦
+              let is_none : eqb (before % m) 0 ≡ true =
+                ap (λ it. eqb it 0) (sym reduced) ∙ sym negative.is_zero-then-is_negative.ensures.value
+                ∙ negative.if-not-is_zero.is in
+              sym (ap (λ it. cond it (cond (eqb (before % m) 0) (before % m) (m - before % m))
+                  (before % m)) negative.if-is_negative.is
+                ∙ ap (λ it. cond it (before % m) (m - before % m)) is_none)
+          ])
+      ] in
+    (more, subst (IsInverse a m) (sym given) (small, is))
+
+-- ---- Roots
+
+-- What `to_u64` says if it gives nothing.
+too_large : {n : ℕ} {result : Option ℕ} → SomeIf result (n < 2 ^ 64) n → result ≡ none → ¬ (n < 2 ^ 64)
+too_large {n} given is = subst (λ it. SomeIf it (n < 2 ^ 64) n) is given
+
+-- What is left out of the first root is less than half the bits.
+mod _ {n width : ℕ} (large : ¬ (n < 2 ^ 64)) (wide : IsWidth width n) where
+  wide_enough : 64 < width
+  wide_enough =
+      let no : ¬ (width ≤ 64) = λ few. omega only (large, wide.0, two-pow-le-two-pow width 64 few) in
+      omega only (no)
+
+  upper_is_less : n / 2 ^ (2 * (width / 4)) < n
+  upper_is_less =
+      let some_bits : 1 ≤ 2 * (width / 4) = omega only (wide_enough, div-add-mod width 4,
+          mod-lt width {m = 4} (omega only)) in
+      let two = two-pow-le-two-pow 1 (2 * (width / 4)) some_bits in
+      let whole = div-add-mod n (2 ^ (2 * (width / 4))) in
+      omega only (whole, large, mul-le-mul_left (n / 2 ^ (2 * (width / 4))) two)
+
+pub powers-impl-BigUint-sqrt-sqrt-root-smaller : needs.powers-impl-BigUint-sqrt-sqrt-root-smaller-goal
+powers-impl-BigUint-sqrt-sqrt-root-smaller known _ =
+    let large = too_large known.to_u64.ensures.value known.in-None.is in
+    let n = known.args.self.now in
+    let start = known.bits.result in
+    let is : known.shifted_down.result ≡ n / 2 ^ (2 * (start / 4)) =
+      known.shifted_down.ensures.value ∙ ap (λ it. n / 2 ^ (2 * it)) known.half.is in
+    subst (λ it. it < n) (sym is) (upper_is_less large known.bits.ensures.value)
+
+pub powers-impl-BigUint-sqrt-loop-next-init : needs.powers-impl-BigUint-sqrt-loop-next-init-goal
+powers-impl-BigUint-sqrt-loop-next-init known =
+    let n = known.args.self.now in
+    let half = known.half.result in
+    let is : known.shifted_up-root.result ≡ (known.sqrt-root.result + 1) * 2 ^ half =
+      known.shifted_up-root.ensures.value ∙ ap (λ it. it * 2 ^ half) known.add_digit.ensures.value in
+    let upper =
+        subst (λ it. it < (known.sqrt-root.result + 1) * (known.sqrt-root.result + 1)) known.shifted_down.ensures.value
+      known.sqrt-root.ensures.value.1 in
+    let enough = root_from_upper n known.sqrt-root.result half upper in
+    subst (λ it. (0 < it) × (n < (it + 1) * (it + 1))) (sym is)
+      (omega only (two-pow-pos half), enough)
+
+pub powers-impl-BigUint-sqrt-loop-next-preserved : needs.powers-impl-BigUint-sqrt-loop-next-preserved-goal
+powers-impl-BigUint-sqrt-loop-next-preserved known =
+    let (more, _) = known.loop-next.invariant in
+    let n = known.args.self.now in
+    let x = known.loop-next.root in
+    let is : known.borrow-shift_down.new ≡ (n / x + x) / 2 =
+      known.shift_down.ensures.value
+      ∙ ap (λ it. it / 2) (known.add_number.ensures.value ∙ ap (λ it. it + x) known.over-next.ensures.value.1) in
+    let enough = subst (λ it. n < (it + 1) * (it + 1)) (sym is) (root_step n x more) in
+    (above known.borrow-shift_down.new
+        (omega only (too_large known.to_u64.ensures.value known.in-None.is)) enough, enough)
+  where
+    above : {n : ℕ} (y : ℕ) → 0 < n → n < (y + 1) * (y + 1) → 0 < y
+    above zero more small = absurd (omega only (more, small))
+    above (suc y) _ _ = omega only
+
+-- ---- Common divisors
+
+pub powers-impl-BigUint-gcd-returns-then-is_zero : needs.powers-impl-BigUint-gcd-returns-then-is_zero-goal
+powers-impl-BigUint-gcd-returns-then-is_zero known =
+    known.clone.ensures.value
+    ∙ sym (ap (λ it. gcd it known.args.other.now) (zero_of known.is_zero.ensures.value known.if-is_zero.is)
+      ∙ gcd_of_zero known.args.other.now)
+
+pub powers-impl-BigUint-gcd-returns-then-is_zero-2 : needs.powers-impl-BigUint-gcd-returns-then-is_zero-2-goal
+powers-impl-BigUint-gcd-returns-then-is_zero-2 known =
+    known.clone-then-is_zero.ensures.value
+    ∙ sym (ap (gcd known.args.self.now) (zero_of known.is_zero-2.ensures.value known.if-is_zero-2.is)
+      ∙ gcd_with_zero known.args.self.now)
+
+pub powers-impl-BigUint-gcd-reduce-init : needs.powers-impl-BigUint-gcd-reduce-init-goal
+powers-impl-BigUint-gcd-reduce-init known =
+    let (odd_a, a) = known.make_odd-twos.ensures.value in
+    let (odd_b, b) = known.make_odd-other_twos.ensures.value in
+    let x = known.borrow-make_odd.new in
+    let y = known.borrow-make_odd-2.new in
+    let i = known.make_odd-twos.result in
+    let j = known.make_odd-other_twos.result in
+    (odd_a, odd_b, sym ((λ k. gcd ((sym known.clone-a.ensures.value ∙ a) k) ((sym known.clone-b.ensures.value ∙ b) k))
+      ∙ gcd_with_twos x y i j odd_a odd_b))
+
+pub powers-impl-BigUint-gcd-reduce-preserved : needs.powers-impl-BigUint-gcd-reduce-preserved-goal
+powers-impl-BigUint-gcd-reduce-preserved known =
+    let (odd_a, odd_b, same) = known.reduce.invariant in
+    let a = known.reduce.a in
+    let b = known.reduce.b in
+    let (odd, whole) = known.make_odd.ensures.value in
+    let m = known.borrow-make_odd-3.new in
+    let k = known.make_odd.result in
+    let (enough, less) = known.subtract_number.ensures.value in
+    let twos =
+        cond (ltb known.make_odd-twos.result known.make_odd-other_twos.result) known.make_odd-twos.result
+          known.make_odd-other_twos.result in
+    let (odd_b', kept) : (known.match-cmp.b % 2 ≡ 1) × (gcd known.match-cmp.a known.match-cmp.b ≡ gcd a b) =
+      elim known.match-cmp.branch [
+        inl way ↦
+          let of_a = way.a-is ∙ way.swap.ensures.value in
+          let of_b = way.b-is ∙ way.swap.ensures.unnamed-2 in
+          (ap (λ it. it % 2) of_b ∙ odd_a, (λ i. gcd (of_a i) (of_b i)) ∙ gcd_comm b a)
+      | inr way ↦ (ap (λ it. it % 2) way.b-is ∙ odd_b, λ i. gcd (way.a-is i) (way.b-is i))
+      ] in
+    (odd, odd_b',
+      ap (λ it. it * 2 ^ twos)
+        (gcd_less known.match-cmp.a known.match-cmp.b m k odd_b' enough (sym less ∙ whole) ∙ kept) ∙ same)
+
+pub powers-impl-BigUint-gcd-returns : needs.powers-impl-BigUint-gcd-returns-goal
+powers-impl-BigUint-gcd-returns known =
+    let (_, _, same) = known.reduce.invariant in
+    let a = known.reduce.a in
+    let b = known.reduce.b in
+    let equal : a ≡ b = ties a b (sym known.cmp.ensures.value ∙ known.in-Equal.is) in
+    let i = known.make_odd-twos.result in
+    let j = known.make_odd-other_twos.result in
+    let twos : known.if-twos-other_twos.value ≡ cond (ltb i j) i j =
+      elim known.if-twos-other_twos.branch [
+        inl way ↦ way.value-is ∙ grind only (way.if-twos-other_twos.is)
+      | inr way ↦ way.value-is ∙ grind only (way.if-twos-other_twos.is)
+      ] in
+    known.shifted_up.ensures.value ∙ ap (λ it. a * 2 ^ it) twos
+    ∙ ap (λ it. it * 2 ^ cond (ltb i j) i j) (sym (gcd_same a) ∙ ap (gcd a) equal) ∙ same
+  where
+    ties : (a b : ℕ) → cmp.nat_cmp a b ≡ cmp.Equal → a ≡ b
+    ties a b is = grind only (is)
+
+pub powers-impl-BigUint-lcm-over-allowed : needs.powers-impl-BigUint-lcm-over-allowed-goal
+powers-impl-BigUint-lcm-over-allowed known is_0 =
+    absurd (omega only (is_0, known.gcd.ensures.value,
+      gcd_more known.args.self.now known.args.other.now (nonzero known.is_zero.ensures.value known.if-is_zero.is)))
+
+pub powers-impl-BigUint-lcm-returns : needs.powers-impl-BigUint-lcm-returns-goal
+powers-impl-BigUint-lcm-returns known =
+    let a = known.args.self.now in
+    let b = known.args.other.now in
+    known.times.ensures.value
+    ∙ ap (λ it. it * b) (known.over.ensures.value.1 ∙ ap (λ it. a / it) known.gcd.ensures.value)
+    ∙ lcm_is a b (nonzero known.is_zero.ensures.value known.if-is_zero.is)

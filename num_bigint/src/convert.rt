@@ -1,0 +1,440 @@
+// Copyright 2026 The num-bigint-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! From and to the machine's integers.
+
+use std::convert::TryFrom;
+use std::fmt::{self, Debug, Display, Formatter};
+use std::marker::Model;
+
+use crate::{BigInt, BigUint};
+
+/// The number doesn't fit. A conversion that took the number gives it back here.
+pub struct TryFromBigIntError<T> {
+    original: T,
+}
+
+impl<T> Model for TryFromBigIntError<T> {
+    ghost Value = { T };
+    ghost TryFromBigIntError = { λ original. original };
+}
+
+impl<T: Drop> Drop for TryFromBigIntError<T> {
+    ghost dropped = { T-Drop.dropped };
+
+    fn drop(&mut self);
+}
+
+impl<T> TryFromBigIntError<T> {
+    #[inline]
+    pub(crate) fn new(original: T) -> TryFromBigIntError<T>
+        ensures { result ≡ original }
+    {
+        TryFromBigIntError { original }
+    }
+
+    /// The number that didn't fit.
+    #[inline]
+    pub fn into_original(self) -> T
+        ensures { result ≡ self }
+    {
+        let TryFromBigIntError { original } = self;
+        original
+    }
+}
+
+impl<T> Display for TryFromBigIntError<T> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str("out of range conversion regarding big integer attempted")
+    }
+}
+
+impl<T> Debug for TryFromBigIntError<T> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        Display::fmt(self, f)
+    }
+}
+
+const TWO_64: u128 = 0x1_0000_0000_0000_0000;
+
+// ---- From
+
+macro_rules! from_digit {
+    ($($T:ident)*) => {$(
+        impl From<$T> for BigUint {
+            ghost from_gives = { λ value result. result ≡ value };
+
+            #[inline]
+            fn from(value: $T) -> BigUint {
+                BigUint::of_digit(value as u64)
+            }
+        }
+    )*};
+}
+
+from_digit!(u8 u16 u32 u64 usize);
+
+impl From<u128> for BigUint {
+    ghost from_gives = { λ value result. result ≡ value };
+
+    fn from(value: u128) -> BigUint {
+        let mut digits = vec![(value % TWO_64) as u64, (value / TWO_64) as u64];
+        digits::trim(&mut digits);
+        BigUint { digits }
+    }
+}
+
+/// `true` is 1.
+impl From<bool> for BigUint {
+    ghost from_gives = { λ value result. result ≡ cond value 1 0 };
+
+    #[inline]
+    fn from(value: bool) -> BigUint {
+        BigUint::of_digit(value as u64)
+    }
+}
+
+macro_rules! from_signed {
+    ($($T:ident $U:ident)*) => {$(
+        /// A number below 0 doesn't fit.
+        impl TryFrom<$T> for BigUint {
+            type Error = TryFromBigIntError<()>;
+
+            ghost try_from_gives = { λ value result. elim result [ Ok it ↦ value ≡ pos it | Err _ ↦ value <ℤ pos 0 ] };
+
+            #[inline]
+            fn try_from(value: $T) -> Result<BigUint, TryFromBigIntError<()>> {
+                if value < 0 { Err(TryFromBigIntError::new(())) } else { Ok(BigUint::from(value as $U)) }
+            }
+        }
+    )*};
+}
+
+from_signed!(i8 u8 i16 u16 i32 u32 i64 u64 i128 u128 isize usize);
+
+// ---- To
+
+macro_rules! to_digit {
+    ($($T:ident $method:ident $bits:literal;)*) => {
+        impl BigUint {$(
+            /// The same number, if it fits.
+            pub fn $method(&self) -> Option<$T>
+                ensures { specs.int.SomeIf result (self.now < 2 ^ $bits) self.now }
+            {
+                let digit = self.to_u64()?;
+                if digit <= $T::MAX as u64 { Some(digit as $T) } else { None }
+            }
+        )*}
+    };
+}
+
+impl BigUint {
+    /// The same number, if it fits.
+    pub fn to_u64(&self) -> Option<u64>
+        ensures { specs.int.SomeIf result (self.now < 2 ^ 64) self.now }
+    {
+        match self.digits.len() {
+            0 => Some(0),
+            1 => Some(self.digits[0]),
+            _ => None,
+        }
+    }
+
+    /// The same number, if it fits.
+    pub fn to_u128(&self) -> Option<u128>
+        ensures { specs.int.SomeIf result (self.now < 2 ^ 128) self.now }
+    {
+        match self.digits.len() {
+            0 => Some(0),
+            1 => Some(self.digits[0] as u128),
+            2 => Some(self.digits[1] as u128 * TWO_64 + self.digits[0] as u128),
+            _ => None,
+        }
+    }
+}
+
+to_digit! {
+    u8 to_u8 8;
+    u16 to_u16 16;
+    u32 to_u32 32;
+    usize to_usize 64;
+}
+
+macro_rules! to_signed {
+    ($($T:ident $method:ident $unsigned:ident $U:ident $bits:literal;)*) => {
+        impl BigUint {$(
+            /// The same number, if it fits.
+            pub fn $method(&self) -> Option<$T>
+                ensures { specs.int.SomeIf result (self.now < 2 ^ $bits) (pos self.now) }
+            {
+                let number = self.$unsigned()?;
+                if number <= $T::MAX as $U { Some(number as $T) } else { None }
+            }
+        )*}
+    };
+}
+
+to_signed! {
+    i8 to_i8 to_u8 u8 7;
+    i16 to_i16 to_u16 u16 15;
+    i32 to_i32 to_u32 u32 31;
+    i64 to_i64 to_u64 u64 63;
+    i128 to_i128 to_u128 u128 127;
+    isize to_isize to_usize usize 63;
+}
+
+macro_rules! try_from {
+    ($($T:ident $method:ident $bits:literal $of:path;)*) => {$(
+        impl<'a> TryFrom<&'a BigUint> for $T {
+            type Error = TryFromBigIntError<()>;
+
+            ghost try_from_gives = {
+                λ value result. elim result [
+                  Ok it ↦ value.now < 2 ^ $bits × (it ≡ $of value.now)
+                | Err _ ↦ 2 ^ $bits ≤ value.now
+                ]
+            };
+
+            fn try_from(value: &'a BigUint) -> Result<$T, TryFromBigIntError<()>> {
+                match value.$method() {
+                    Some(it) => Ok(it),
+                    None => Err(TryFromBigIntError::new(())),
+                }
+            }
+        }
+
+        /// A number that doesn't fit is in the error.
+        impl TryFrom<BigUint> for $T {
+            type Error = TryFromBigIntError<BigUint>;
+
+            ghost try_from_gives = {
+                λ value result. elim result [
+                  Ok it ↦ value < 2 ^ $bits × (it ≡ $of value)
+                | Err error ↦ 2 ^ $bits ≤ value × (error ≡ value)
+                ]
+            };
+
+            fn try_from(value: BigUint) -> Result<$T, TryFromBigIntError<BigUint>> {
+                match value.$method() {
+                    Some(it) => Ok(it),
+                    None => Err(TryFromBigIntError::new(value)),
+                }
+            }
+        }
+    )*};
+}
+
+try_from! {
+    u8 to_u8 8 specs::natural;
+    u16 to_u16 16 specs::natural;
+    u32 to_u32 32 specs::natural;
+    u64 to_u64 64 specs::natural;
+    u128 to_u128 128 specs::natural;
+    usize to_usize 64 specs::natural;
+    i8 to_i8 7 specs::integer;
+    i16 to_i16 15 specs::integer;
+    i32 to_i32 31 specs::integer;
+    i64 to_i64 63 specs::integer;
+    i128 to_i128 127 specs::integer;
+    isize to_isize 63 specs::integer;
+}
+
+// ---- BigInt
+
+macro_rules! int_from_unsigned {
+    ($($T:ident)*) => {$(
+        impl From<$T> for BigInt {
+            ghost from_gives = { λ value result. result ≡ pos value };
+
+            #[inline]
+            fn from(value: $T) -> BigInt {
+                BigInt::of(false, BigUint::from(value))
+            }
+        }
+    )*};
+}
+
+int_from_unsigned!(u8 u16 u32 u64 u128 usize);
+
+macro_rules! int_from_signed {
+    ($($T:ident)*) => {$(
+        impl From<$T> for BigInt {
+            ghost from_gives = { λ value result. result ≡ value };
+
+            #[inline]
+            fn from(value: $T) -> BigInt {
+                BigInt::of(value < 0, BigUint::from(value.unsigned_abs()))
+            }
+        }
+    )*};
+}
+
+int_from_signed!(i8 i16 i32 i64 i128 isize);
+
+/// `true` is 1.
+impl From<bool> for BigInt {
+    ghost from_gives = { λ value result. result ≡ pos (cond value 1 0) };
+
+    #[inline]
+    fn from(value: bool) -> BigInt {
+        BigInt::of(false, BigUint::from(value))
+    }
+}
+
+impl From<BigUint> for BigInt {
+    ghost from_gives = { λ value result. result ≡ pos value };
+
+    #[inline]
+    fn from(value: BigUint) -> BigInt {
+        BigInt::of(false, value)
+    }
+}
+
+/// A number below 0 doesn't fit.
+impl<'a> TryFrom<&'a BigInt> for BigUint {
+    type Error = TryFromBigIntError<()>;
+
+    ghost try_from_gives = {
+        λ value result. elim result [ Ok it ↦ value.now ≡ pos it | Err _ ↦ value.now <ℤ pos 0 ]
+    };
+
+    fn try_from(value: &'a BigInt) -> Result<BigUint, TryFromBigIntError<()>> {
+        match value.to_biguint() {
+            Some(it) => Ok(it),
+            None => Err(TryFromBigIntError::new(())),
+        }
+    }
+}
+
+/// A number below 0 doesn't fit. It is in the error.
+impl TryFrom<BigInt> for BigUint {
+    type Error = TryFromBigIntError<BigInt>;
+
+    ghost try_from_gives = {
+        λ value result. elim result [ Ok it ↦ value ≡ pos it | Err error ↦ (value <ℤ pos 0) × (error ≡ value) ]
+    };
+
+    fn try_from(value: BigInt) -> Result<BigUint, TryFromBigIntError<BigInt>> {
+        if value.is_negative() {
+            return Err(TryFromBigIntError::new(value));
+        }
+        let BigInt { is_negative: _, magnitude } = value;
+        Ok(magnitude)
+    }
+}
+
+impl BigUint {
+    /// The same number. It is never `None`.
+    pub fn to_bigint(&self) -> Option<BigInt>
+        ensures { result ≡ Some (pos self.now) }
+    {
+        Some(BigInt::of(false, self.clone()))
+    }
+}
+
+macro_rules! int_to_unsigned {
+    ($($T:ident $method:ident $bits:literal;)*) => {
+        impl BigInt {$(
+            /// The same number, if it fits.
+            pub fn $method(&self) -> Option<$T>
+                ensures {
+                    specs.int.SomeIf result (specs.FitsNatural $bits self.now) (specs.magnitude self.now)
+                }
+            {
+                if self.is_negative { None } else { self.magnitude.$method() }
+            }
+        )*}
+    };
+}
+
+int_to_unsigned! {
+    u8 to_u8 8;
+    u16 to_u16 16;
+    u32 to_u32 32;
+    u64 to_u64 64;
+    u128 to_u128 128;
+    usize to_usize 64;
+}
+
+macro_rules! int_to_signed {
+    ($($T:ident $method:ident $unsigned:ident $U:ident $bits:literal;)*) => {
+        impl BigInt {$(
+            /// The same number, if it fits.
+            pub fn $method(&self) -> Option<$T>
+                ensures { specs.int.SomeIf result (specs.int.Fits $bits self.now) self.now }
+            {
+                let number = self.magnitude.$unsigned()?;
+                if self.is_negative {
+                    if number <= $T::MAX as $U + 1 { Some(-((number - 1) as $T) - 1) } else { None }
+                } else {
+                    if number <= $T::MAX as $U { Some(number as $T) } else { None }
+                }
+            }
+        )*}
+    };
+}
+
+int_to_signed! {
+    i8 to_i8 to_u8 u8 8;
+    i16 to_i16 to_u16 u16 16;
+    i32 to_i32 to_u32 u32 32;
+    i64 to_i64 to_u64 u64 64;
+    i128 to_i128 to_u128 u128 128;
+    isize to_isize to_usize usize 64;
+}
+
+macro_rules! try_from_int {
+    ($($T:ident $method:ident $bits:literal $Fits:path, $of:path;)*) => {$(
+        impl<'a> TryFrom<&'a BigInt> for $T {
+            type Error = TryFromBigIntError<()>;
+
+            ghost try_from_gives = {
+                λ value result. elim result [
+                  Ok it ↦ $Fits $bits value.now × (value.now ≡ $of it)
+                | Err _ ↦ ¬ $Fits $bits value.now
+                ]
+            };
+
+            fn try_from(value: &'a BigInt) -> Result<$T, TryFromBigIntError<()>> {
+                match value.$method() {
+                    Some(it) => Ok(it),
+                    None => Err(TryFromBigIntError::new(())),
+                }
+            }
+        }
+
+        /// A number that doesn't fit is in the error.
+        impl TryFrom<BigInt> for $T {
+            type Error = TryFromBigIntError<BigInt>;
+
+            ghost try_from_gives = {
+                λ value result. elim result [
+                  Ok it ↦ $Fits $bits value × (value ≡ $of it)
+                | Err error ↦ (¬ $Fits $bits value) × (error ≡ value)
+                ]
+            };
+
+            fn try_from(value: BigInt) -> Result<$T, TryFromBigIntError<BigInt>> {
+                match value.$method() {
+                    Some(it) => Ok(it),
+                    None => Err(TryFromBigIntError::new(value)),
+                }
+            }
+        }
+    )*};
+}
+
+try_from_int! {
+    u8 to_u8 8 specs::FitsNatural, specs::integer;
+    u16 to_u16 16 specs::FitsNatural, specs::integer;
+    u32 to_u32 32 specs::FitsNatural, specs::integer;
+    u64 to_u64 64 specs::FitsNatural, specs::integer;
+    u128 to_u128 128 specs::FitsNatural, specs::integer;
+    usize to_usize 64 specs::FitsNatural, specs::integer;
+    i8 to_i8 8 specs::FitsInteger, specs::same;
+    i16 to_i16 16 specs::FitsInteger, specs::same;
+    i32 to_i32 32 specs::FitsInteger, specs::same;
+    i64 to_i64 64 specs::FitsInteger, specs::same;
+    i128 to_i128 128 specs::FitsInteger, specs::same;
+    isize to_isize 64 specs::FitsInteger, specs::same;
+}

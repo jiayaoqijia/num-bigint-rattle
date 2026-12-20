@@ -1,0 +1,106 @@
+-- Copyright 2026 The num-bigint-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Digits in any base that are turned round.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌/◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+use Rattle.core.specs.Numbers.Decimal as decimal
+from Rattle.core.specs.Numbers.Writing use digits_within
+from Rattle.core.specs.Text.Char use digit_char
+from Rattle.digits.specs use text, AllBelow, IsNumeral, highest_first, lowest_first
+from Rattle.digits.specs.Lemmas.Places use below-append, below-one, highest-reverse
+from Rattle.num_bigint.specs use ReadsAs, ReadsAsInteger
+from RattleIntegers.Integer use ℤ
+from native.Bool use eqb, ltb
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, get_or-append, length, length-reverse
+from native.Nat use le_refl, mod-lt
+from std.Bool use cond, false
+from std.List use List, [], reverse, reverse-cons, reverse-reverse, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌≢◌, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub all_below : {base : ℕ} {xs : List ℕ} → ((i x : ℕ) → get_elem? xs i ≡ some x → x < base) → AllBelow base xs
+all_below {xs} each i inside = each i (get_or xs i 0) (get_elem?-eq-get_or xs 0 inside)
+
+pub turned : (base : ℕ) (xs : List ℕ) → lowest_first base (reverse xs) ≡ highest_first base xs
+turned base xs = sym (highest-reverse base (reverse xs)) ∙ ap (highest_first base) (reverse-reverse xs)
+
+pub below-reverse : {base : ℕ} (xs : List ℕ) → AllBelow base xs → AllBelow base (reverse xs)
+below-reverse [] below = below
+below-reverse {base} (x ∷ xs) below =
+    rw (reverse-cons x xs)
+      (below-append base (below-reverse xs λ i inside. below (suc i) (omega only (inside)))
+        (below-one base (below 0 (omega only))))
+
+pub first-reverse : (xs : List ℕ) → get_or (reverse xs) 0 0 ≡ get_or xs (length xs - 1) 0
+first-reverse [] = refl
+first-reverse (x ∷ []) = ap (λ n. get_or [ x ] n 0) {x = 0} {y = 0} (omega only)
+first-reverse (x ∷ y ∷ ys) =
+    let rest = y ∷ ys in
+    let here : 0 < length (reverse rest) = omega only (length-reverse rest) in
+    ap (λ it. get_or it 0 0) (reverse-cons x rest) ∙ get_or-append (reverse rest) [ x ] 0 0 here
+        ∙ first-reverse (y ∷ ys)
+    ∙ ap (λ n. get_or (x ∷ rest) n 0) {x = suc (length rest - 1)} (omega only)
+
+-- ---- Text
+
+ten : {d : ℕ} → d < 10 → digit_char d ≡ decimal.digit d
+ten small = grind only (small)
+
+-- In base 10 the two ways to write a number agree.
+in_base_ten_within : (fuel n : ℕ) → n ≤ fuel → digits_within false 10 fuel n ≡ decimal.digits_within fuel n
+in_base_ten_within zero n few = ap (λ it. [ it ]) (ten (omega only (few)))
+in_base_ten_within (suc fuel) n few =
+    let last : digit_char (n % 10) ≡ decimal.digit (n % 10) = ten (mod-lt n (omega only)) in
+    ap (λ it. cond (ltb n 10) [] (digits_within false 10 fuel (n / 10)) ++ [ it ]) last
+    ∙ ap (λ it. cond (ltb n 10) [] it ++ [ decimal.digit (n % 10) ])
+      (in_base_ten_within fuel (n / 10) (omega only (few)))
+
+pub in_base_ten : (n : ℕ) → text false 10 n ≡ decimal.of_natural n
+in_base_ten n = in_base_ten_within n n (le_refl n)
+
+-- ---- Signs
+
+-- A `-` is no digit.
+minus_first : (base : ℕ) (rest : List ℕ) (n : ℕ) → base ≤ 36 → ¬ IsNumeral base (decimal.minus ∷ rest) n
+minus_first base rest n small is = absurd (grind only (small, is.1.1.0))
+
+pub unread_negative : {base : ℕ} {text rest : List ℕ} → base ≤ 36 → text ≡ decimal.minus ∷ rest
+    → ((n : ℕ) → ¬ IsNumeral base rest n)
+    → (z : ℤ) → ¬ ReadsAsInteger base text z
+unread_negative {base} {rest = rest} small is none z (inl (n, inl numeral, _)) =
+    minus_first base rest n small (subst (λ it. IsNumeral base it n) is numeral)
+unread_negative small is none z (inl (n, inr (other, same, _), _)) = absurd (cc only (is, same))
+unread_negative {base} {rest = rest} small is none z (inr (other, n, same, numeral, _)) =
+    none n (subst (λ it. IsNumeral base it n) {x = other} {y = rest} (cc only (is, same)) numeral)
+
+pub unread_other : {base : ℕ} {text : List ℕ} → get_or text 0 0 ≢ decimal.minus
+    → ((n : ℕ) → ¬ ReadsAs base text n)
+    → (z : ℤ) → ¬ ReadsAsInteger base text z
+unread_other other none z (inl (n, reads, _)) = none n reads
+unread_other other none z (inr (rest, n, same, _, _)) = other (ap (λ it. get_or it 0 0) same)
+
+pub empty_negative : {Error : Type 0} {error empty : Error} {text rest : List ℕ}
+    → error ≢ empty → text ≡ decimal.minus ∷ rest → eqb (length rest) 0 ≡ false
+    → error ≡ empty ↔ ((text ≡ []) ⊎ (text ≡ [ decimal.plus ]) ⊎ (text ≡ [ decimal.minus ]))
+empty_negative {error = error} {empty} {text} {rest} apart is more = (λ same. absurd (apart same), other)
+  where
+    other : (text ≡ []) ⊎ (text ≡ [ decimal.plus ]) ⊎ (text ≡ [ decimal.minus ]) → error ≡ empty
+    other (inl none) = absurd (cc only (is, none))
+    other (inr (inl plus)) = absurd (cc only (is, plus))
+    other (inr (inr minus)) = absurd (grind only (more, ap length is, ap length minus))
+
+pub empty_other : {Error : Type 0} {error empty : Error} {text : List ℕ} → get_or text 0 0 ≢ decimal.minus
+    → error ≡ empty ↔ ((text ≡ []) ⊎ (text ≡ [ decimal.plus ]))
+    → error ≡ empty ↔ ((text ≡ []) ⊎ (text ≡ [ decimal.plus ]) ⊎ (text ≡ [ decimal.minus ]))
+empty_other {error} {empty} {text} other is = (λ same. more (is.0 same), back)
+  where
+    more : (text ≡ []) ⊎ (text ≡ [ decimal.plus ])
+        → (text ≡ []) ⊎ (text ≡ [ decimal.plus ]) ⊎ (text ≡ [ decimal.minus ])
+    more (inl none) = inl none
+    more (inr plus) = inr (inl plus)
+    back : (text ≡ []) ⊎ (text ≡ [ decimal.plus ]) ⊎ (text ≡ [ decimal.minus ]) → error ≡ empty
+    back (inl none) = is.1 (inl none)
+    back (inr (inl plus)) = is.1 (inr plus)
+    back (inr (inr minus)) = absurd (other (ap (λ it. get_or it 0 0) minus))

@@ -1,0 +1,262 @@
+-- Copyright 2026 The num-bigint-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What `BigUint` and `BigInt` do. A `BigUint` is a natural number here, and a `BigInt` an integer.
+
+pub mod Lemmas
+pub use Rattle.core.specs.Numbers.Bits as bits
+pub use Rattle.core.specs.Numbers.Int as int
+pub use Rattle.core.specs.Numbers.Decimal as decimal
+pub use Rattle.core.specs.Numbers.Radix as radix
+pub use Rattle.core.specs.Numbers.Writing as writing
+pub use Rattle.core.specs.Traits.Clone as clone
+pub use Rattle.core.specs.Traits.Cmp as cmp
+pub use Rattle.core.specs.Traits.Hash as hash
+pub use Rattle.std.specs.Fmt as fmt
+pub from Rattle.digits.specs use
+    AllBelow, AreDigits, IsNumeral, IsTrimmed, IsWidth, highest_first, lowest_first, ones, test_bit, text, value
+from Prim.Native.Nat use suc, zero, bit_and, bit_or, bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+pub from native.Gcd use gcd
+from native.Bool use eqb
+from native.List use get_or, length
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌↔◌, ◌≢◌, ◌⊎◌
+from std.Path use ◌≡◌
+from RattleGenerated.Prelude use Err, Ok, Result
+from Rattle.num_bigint.types use Minus, NoSign, Plus, bigint-Sign as Sign
+pub from RattleIntegers.Integer use magnitude
+pub from RattleIntegers.Integer use leb_ℤ, ltb_ℤ, neg_ℤ
+from RattleIntegers.Integer use floor_div, negative, negsuc, pos, ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌, ◌≤ℤ◌
+from std.Bool use Bool, beq, cond, false, not, true, ◌&&◌, ◌||◌
+
+-- The digits of `n` in a base, the lowest first. There is at least one digit, and no zero more than it takes.
+abbrev pub IsLowestFirst : (base : ℕ) → List ℕ → (n : ℕ) → Type 0
+IsLowestFirst base digits n =
+    AllBelow base digits × (0 < length digits)
+    × (1 < length digits → 0 < get_or digits (length digits - 1) 0)
+    × (lowest_first base digits ≡ n)
+
+-- The same, with the highest digit first.
+abbrev pub IsHighestFirst : (base : ℕ) → List ℕ → (n : ℕ) → Type 0
+IsHighestFirst base digits n =
+    AllBelow base digits × (0 < length digits) × (1 < length digits → 0 < get_or digits 0 0)
+    × (highest_first base digits ≡ n)
+
+-- The bits below `count` are 1, and that one isn't.
+abbrev pub IsLowestZero : (count n : ℕ) → Type 0
+IsLowestZero count n = ((i : ℕ) → i < count → test_bit n i ≡ true) × (test_bit n count ≡ false)
+
+-- ---- Divisors
+
+abbrev pub lcm : ℕ → ℕ → ℕ
+lcm a b = a * b / gcd a b
+
+-- ---- Conversions
+
+-- A number in a type without a sign, and in one with a sign.
+abbrev pub natural : ℕ → ℕ
+natural n = n
+
+abbrev pub integer : ℕ → ℤ
+integer n = pos n
+
+-- The digits in base 2^64, the lowest first. A number has no more than it counts.
+abbrev pub digits_within : (most n : ℕ) → List ℕ
+digits_within zero _ = []
+digits_within (suc most) n = cond (eqb n 0) [] (n % 2 ^ 64 ∷ digits_within most (n / 2 ^ 64))
+
+abbrev pub digits_of : ℕ → List ℕ
+digits_of n = digits_within n n
+
+-- What is hashed: the digits, and before those of an integer whether it is negative.
+abbrev pub hash_natural : ℕ → hash.State → hash.State
+hash_natural n = hash.slice false (hash.unsigned 8) (digits_of n)
+
+abbrev pub hash_integer : ℤ → hash.State → hash.State
+hash_integer z state = hash_natural (magnitude z) (hash.unsigned 1 (cond (ltb_ℤ z (pos 0)) 1 0) state)
+
+-- What a type of so many bits holds, without a sign and with one.
+abbrev pub FitsNatural : (bits : ℕ) → ℤ → Type 0
+FitsNatural bits z = (pos 0 ≤ℤ z) × (magnitude z < 2 ^ bits)
+
+abbrev pub FitsInteger : (bits : ℕ) → ℤ → Type 0
+FitsInteger bits z = int.Fits bits z
+
+-- ---- Text
+
+-- A number, with a `+` before it or not.
+abbrev pub ReadsAs : (base : ℕ) → List ℕ → ℕ → Type 0
+ReadsAs base text n = IsNumeral base text n ⊎ ((rest : List ℕ) × (text ≡ decimal.plus ∷ rest) × IsNumeral base rest n)
+
+-- What reading a text gives. The error `empty` says that nothing stands there, or nothing but a sign.
+abbrev pub ParsesNatural : {Error : Type 0} (empty : Error) (base : ℕ) → List ℕ → Result ℕ Error → Type 0
+ParsesNatural empty base text result = elim result [
+      Ok n ↦ ReadsAs base text n
+    | Err error ↦
+        ((n : ℕ) → ¬ ReadsAs base text n)
+        × (error ≡ empty ↔ ((text ≡ []) ⊎ (text ≡ [ decimal.plus ])))
+    ]
+
+-- The same with a sign: the text writes the magnitude, after a `-` or after a `+` or nothing.
+abbrev pub ReadsAsInteger : (base : ℕ) → List ℕ → ℤ → Type 0
+ReadsAsInteger base text z =
+    ((n : ℕ) × ReadsAs base text n × (z ≡ pos n))
+    ⊎ ((rest : List ℕ) × (n : ℕ) × (text ≡ decimal.minus ∷ rest) × IsNumeral base rest n × (z ≡ negative n))
+
+abbrev pub ParsesInteger : {Error : Type 0} (empty : Error) (base : ℕ) → List ℕ → Result ℤ Error → Type 0
+ParsesInteger empty base text result = elim result [
+      Ok z ↦ ReadsAsInteger base text z
+    | Err error ↦
+        ((z : ℤ) → ¬ ReadsAsInteger base text z)
+        × (error ≡ empty ↔ ((text ≡ []) ⊎ (text ≡ [ decimal.plus ]) ⊎ (text ≡ [ decimal.minus ])))
+    ]
+
+-- What `{:x}`, `{:X}`, `{:o}` and `{:b}` show: digits of 4, 3 and 1 bits, and letters that are small or capital.
+abbrev pub lower_hex : ℕ → List ℕ
+lower_hex = writing.in_bits false 4
+
+abbrev pub upper_hex : ℕ → List ℕ
+upper_hex = writing.in_bits true 4
+
+abbrev pub octal : ℕ → List ℕ
+octal = writing.in_bits false 3
+
+abbrev pub binary : ℕ → List ℕ
+binary = writing.in_bits false 1
+
+-- How a magnitude is shown, with a `-` before that of a negative number.
+abbrev pub with_minus : (show : ℕ → List ℕ) → ℤ → List ℕ
+with_minus show (pos n) = show n
+with_minus show (negsuc n) = decimal.minus ∷ show (suc n)
+
+-- ---- What the operators give, and when they panic
+
+abbrev pub IsSum : (a b result : ℕ) → Type 0
+IsSum a b result = result ≡ a + b
+
+abbrev pub IsDifference : (a b result : ℕ) → Type 0
+IsDifference a b result = b ≤ a × (result ≡ a - b)
+
+abbrev pub IsProduct : (a b result : ℕ) → Type 0
+IsProduct a b result = result ≡ a * b
+
+abbrev pub IsQuotient : (a b result : ℕ) → Type 0
+IsQuotient a b result = 0 < b × (result ≡ a / b)
+
+abbrev pub IsRest : (a b result : ℕ) → Type 0
+IsRest a b result = 0 < b × (result ≡ a % b)
+
+abbrev pub AreBoth : (a b result : ℕ) → Type 0
+AreBoth a b result = result ≡ bit_and a b
+
+abbrev pub AreEither : (a b result : ℕ) → Type 0
+AreEither a b result = result ≡ bit_or a b
+
+abbrev pub AreOneOf : (a b result : ℕ) → Type 0
+AreOneOf a b result = result ≡ bit_xor a b
+
+abbrev pub Never : (a b : ℕ) → Type 0
+Never _ _ = ⊥
+
+abbrev pub IsLess : (a b : ℕ) → Type 0
+IsLess a b = a < b
+
+abbrev pub ByZero : (a b : ℕ) → Type 0
+ByZero _ b = b ≡ 0
+
+abbrev pub IsShiftedUp : (a bits result : ℕ) → Type 0
+IsShiftedUp a bits result = result ≡ a * 2 ^ bits
+
+abbrev pub IsShiftedDown : (a bits result : ℕ) → Type 0
+IsShiftedDown a bits result = result ≡ a / 2 ^ bits
+
+-- ---- Integers
+
+abbrev pub signed : (is_negative : Bool) → ℕ → ℤ
+signed true n = negative n
+signed false n = pos n
+
+abbrev pub with_sign : Sign → ℕ → ℤ
+with_sign Minus n = negative n
+with_sign NoSign _ = pos 0
+with_sign Plus n = pos n
+
+abbrev pub sign : ℤ → Sign
+sign (pos zero) = NoSign
+sign (pos (suc _)) = Plus
+sign (negsuc _) = Minus
+
+abbrev pub opposite : Sign → Sign
+opposite Minus = Plus
+opposite NoSign = NoSign
+opposite Plus = Minus
+
+-- Whether two integers are the same.
+abbrev pub is_int : ℤ → ℤ → Bool
+is_int a b = cmp.is_eq (cmp.int_cmp a b)
+
+-- A quotient that is rounded down, and what it leaves. The second divisor of `floor_div` is never negative, so the
+-- sign of `b` goes to `a`.
+abbrev pub div_floor : ℤ → ℤ → ℤ
+div_floor a b = floor_div (a *ℤ int.signum b) (magnitude b)
+
+abbrev pub mod_floor : ℤ → ℤ → ℤ
+mod_floor a b = a -ℤ b *ℤ div_floor a b
+
+-- Rounded up.
+abbrev pub div_ceil : ℤ → ℤ → ℤ
+div_ceil a b = neg_ℤ (div_floor (neg_ℤ a) b)
+
+-- Whether the bit that counts 2^i is 1, in two's complement. `negsuc n` is `-n - 1`, which has the bits of `n` turned
+-- around.
+abbrev pub has_bit : ℤ → (i : ℕ) → Bool
+has_bit (pos n) i = test_bit n i
+has_bit (negsuc n) i = not (test_bit n i)
+
+-- The number with the bits of `n`, or with these turned around.
+abbrev pub of_bits : (is_turned : Bool) → (n : ℕ) → ℤ
+of_bits true n = negsuc n
+of_bits false n = pos n
+
+-- ---- What the operators give on integers, and when they panic
+
+abbrev pub same : ℤ → ℤ
+same a = a
+
+abbrev pub IsIntSum : (a b result : ℤ) → Type 0
+IsIntSum a b result = result ≡ a +ℤ b
+
+abbrev pub IsIntDifference : (a b result : ℤ) → Type 0
+IsIntDifference a b result = result ≡ a -ℤ b
+
+abbrev pub IsIntProduct : (a b result : ℤ) → Type 0
+IsIntProduct a b result = result ≡ a *ℤ b
+
+-- Rounded toward 0, and what that leaves.
+abbrev pub IsIntQuotient : (a b result : ℤ) → Type 0
+IsIntQuotient a b result = (b ≢ pos 0) × (result ≡ int.quotient a b)
+
+abbrev pub IsIntRest : (a b result : ℤ) → Type 0
+IsIntRest a b result = (b ≢ pos 0) × (result ≡ int.remainder a b)
+
+abbrev pub HasBoth : (a b result : ℤ) → Type 0
+HasBoth a b result = (i : ℕ) → has_bit result i ≡ (has_bit a i && has_bit b i)
+
+abbrev pub HasEither : (a b result : ℤ) → Type 0
+HasEither a b result = (i : ℕ) → has_bit result i ≡ (has_bit a i || has_bit b i)
+
+abbrev pub HasOneOf : (a b result : ℤ) → Type 0
+HasOneOf a b result = (i : ℕ) → has_bit result i ≡ not (beq (has_bit a i) (has_bit b i))
+
+abbrev pub NeverInt : (a b : ℤ) → Type 0
+NeverInt _ _ = ⊥
+
+abbrev pub ByIntZero : (a b : ℤ) → Type 0
+ByIntZero _ b = b ≡ pos 0
+
+abbrev pub IsIntShiftedUp : (a : ℤ) (bits : ℕ) (result : ℤ) → Type 0
+IsIntShiftedUp a bits result = result ≡ a *ℤ pos (2 ^ bits)
+
+-- Rounded down.
+abbrev pub IsIntShiftedDown : (a : ℤ) (bits : ℕ) (result : ℤ) → Type 0
+IsIntShiftedDown a bits result = result ≡ int.shifted_right a bits

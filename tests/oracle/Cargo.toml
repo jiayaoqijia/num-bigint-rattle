@@ -1,0 +1,16 @@
+# Writes random calls on big integers, with what the Rust crate gives.
+[package]
+name = "oracle"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+num-bigint = "=0.4.8"
+num-integer = "=0.1.47"
+num-traits = "=0.2.19"
+
+[profile.release]
+debug-assertions = true
+overflow-checks = true

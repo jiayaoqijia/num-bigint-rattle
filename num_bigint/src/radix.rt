@@ -1,0 +1,114 @@
+// Copyright 2026 The num-bigint-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Digits in any base from 2 to 256, one to a byte.
+
+use crate::{BigInt, BigUint, Sign};
+
+fn check_radix(radix: u32)
+    ensures { (2 ≤ radix) × (radix ≤ 256) }
+    panics_only_if { (radix < 2) ⊎ (256 < radix) }
+{
+    assert!(2 <= radix && radix <= 256, "The radix must be within 2...256");
+}
+
+impl BigUint {
+    /// The number with these digits in this base, the highest first. `None` says that one of them is no digit. No
+    /// digits make 0. It panics if `radix` isn't between 2 and 256.
+    pub fn from_radix_be(digits: &[u8], radix: u32) -> Option<BigUint>
+        ensures {
+            specs.int.SomeIf result (specs.AllBelow radix digits.now) (specs.highest_first radix digits.now)
+        }
+        panics_only_if { (radix < 2) ⊎ (256 < radix) }
+    {
+        check_radix(radix);
+        match digits::of_radix(digits, radix as u64) {
+            Some(digits) => Some(BigUint { digits }),
+            None => None,
+        }
+    }
+
+    /// The same with the lowest digit first.
+    pub fn from_radix_le(digits: &[u8], radix: u32) -> Option<BigUint>
+        ensures {
+            specs.int.SomeIf result (specs.AllBelow radix digits.now) (specs.lowest_first radix digits.now)
+        }
+        panics_only_if { (radix < 2) ⊎ (256 < radix) }
+    {
+        let mut turned = digits.to_vec();
+        turned.reverse();
+        BigUint::from_radix_be(&turned, radix)
+    }
+
+    /// The digits in this base, the lowest first, with no zeros at the top. 0 is one zero. It panics if `radix` isn't
+    /// between 2 and 256.
+    pub fn to_radix_le(&self, radix: u32) -> Vec<u8>
+        ensures { specs.IsLowestFirst radix result self.now }
+        panics_only_if { (radix < 2) ⊎ (256 < radix) }
+    {
+        check_radix(radix);
+        let mut made = digits::to_radix(&self.digits, radix as u64);
+        if made.is_empty() {
+            made.push(0);
+        }
+        made
+    }
+
+    /// The same with the highest digit first.
+    pub fn to_radix_be(&self, radix: u32) -> Vec<u8>
+        ensures { specs.IsHighestFirst radix result self.now }
+        panics_only_if { (radix < 2) ⊎ (256 < radix) }
+    {
+        let mut made = self.to_radix_le(radix);
+        made.reverse();
+        made
+    }
+}
+
+impl BigInt {
+    /// The number with this sign and these digits in this base, the highest first. `None` says that one of them is no
+    /// digit. It panics if `radix` isn't between 2 and 256.
+    pub fn from_radix_be(sign: Sign, digits: &[u8], radix: u32) -> Option<BigInt>
+        ensures {
+            specs.int.SomeIf result (specs.AllBelow radix digits.now)
+              (specs.with_sign sign (specs.highest_first radix digits.now))
+        }
+        panics_only_if { (radix < 2) ⊎ (256 < radix) }
+    {
+        match BigUint::from_radix_be(digits, radix) {
+            Some(magnitude) => Some(BigInt::from_biguint(sign, magnitude)),
+            None => None,
+        }
+    }
+
+    /// The same with the lowest digit first.
+    pub fn from_radix_le(sign: Sign, digits: &[u8], radix: u32) -> Option<BigInt>
+        ensures {
+            specs.int.SomeIf result (specs.AllBelow radix digits.now)
+              (specs.with_sign sign (specs.lowest_first radix digits.now))
+        }
+        panics_only_if { (radix < 2) ⊎ (256 < radix) }
+    {
+        match BigUint::from_radix_le(digits, radix) {
+            Some(magnitude) => Some(BigInt::from_biguint(sign, magnitude)),
+            None => None,
+        }
+    }
+
+    /// The sign, and the digits of the magnitude in this base, the highest first, with no zeros at the top. 0 is one
+    /// zero. It panics if `radix` isn't between 2 and 256.
+    pub fn to_radix_be(&self, radix: u32) -> (Sign, Vec<u8>)
+        ensures { (result.0 ≡ specs.sign self.now) × specs.IsHighestFirst radix result.1 (specs.magnitude self.now) }
+        panics_only_if { (radix < 2) ⊎ (256 < radix) }
+    {
+        (self.sign(), self.magnitude.to_radix_be(radix))
+    }
+
+    /// The same with the lowest digit first.
+    pub fn to_radix_le(&self, radix: u32) -> (Sign, Vec<u8>)
+        ensures { (result.0 ≡ specs.sign self.now) × specs.IsLowestFirst radix result.1 (specs.magnitude self.now) }
+        panics_only_if { (radix < 2) ⊎ (256 < radix) }
+    {
+        (self.sign(), self.magnitude.to_radix_le(radix))
+    }
+}

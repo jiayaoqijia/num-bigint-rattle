@@ -1,0 +1,126 @@
+-- Copyright 2026 The num-bigint-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- From and to the machine's integers.
+from RattleGenerated.Prelude use ThisTarget
+mod Converting {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.digits.specs.Lemmas.Places use value-cons
+from Rattle.digits.specs.Lemmas.Values use
+    digits_append, digits_one, found, top_weighs, value-one, value_none, value_single, weight-one, weight_def,
+    weight_mono
+use Rattle.num_bigint.crate.needs {𝓁} as needs
+from Rattle.num_bigint.specs use AreDigits, IsTrimmed, value
+from Rattle.digits.specs use weight
+from Rattle.core.specs.Numbers.Int use SomeIf
+from native.List use get_elem?, length
+from native.Nat use div-add-mod
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Option use Option, some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+value_two : (x y : ℕ) → value (x ∷ [ y ]) ≡ x + y * 2 ^ 64
+value_two x y = value-cons x [ y ] ∙ ap (λ it. x + it * 2 ^ 64) (value-one y)
+
+-- More digits than one make 2^64 or more, and more than two make 2^128 or more.
+large : (xs : List ℕ) (n : ℕ) → IsTrimmed xs → n < length xs → weight n ≤ value xs
+large xs n trimmed more =
+    let there : 0 < length xs = omega only (more) in
+    omega only (top_weighs xs (length xs - 1) (omega only (there)) (trimmed there),
+      weight_mono {i = n} {j = length xs - 1} (omega only (more)))
+
+abbrev Fits : Option ℕ → (limit n : ℕ) → Type 0
+Fits it limit n = SomeIf it (n < limit) n
+
+two_digits : (xs : List ℕ) {x y : ℕ}
+    → length xs ≡ 2 → get_elem? xs 0 ≡ some x → get_elem? xs 1 ≡ some y → xs ≡ x ∷ [ y ]
+two_digits [] two _ _ = absurd (omega only (two))
+two_digits (a ∷ []) two _ _ = absurd (omega only (two))
+two_digits (a ∷ b ∷ []) _ first second = cc only (first, second)
+two_digits (a ∷ b ∷ c ∷ rest) two _ _ = absurd (omega only (two))
+
+more_than_one : (n : ℕ) → n ≢ 0 → n ≢ 1 → 1 < n
+more_than_one n not_0 not_1 = grind only (not_0, not_1)
+
+more_than_two : (n : ℕ) → n ≢ 0 → n ≢ 1 → n ≢ 2 → 2 < n
+more_than_two n not_0 not_1 not_2 = grind only (not_0, not_1, not_2)
+
+-- What the digits say, by how many there are.
+mod _ (xs : List ℕ) (trimmed : IsTrimmed xs) where
+  with_none : length xs ≡ 0 → (value xs < 2 ^ 64) × (0 ≡ value xs)
+  with_none none = let is = value_none xs none in (omega only (is), sym is)
+
+  with_one : {x : ℕ} → length xs ≡ 1 → get_elem? xs 0 ≡ some x → x < 2 ^ 64 → (value xs < 2 ^ 64) × (x ≡ value xs)
+  with_one one is small = let same = value_single xs one (found xs is).1 in (omega only (same, small), sym same)
+
+  with_two : {x y : ℕ} → length xs ≡ 2 → get_elem? xs 0 ≡ some x → get_elem? xs 1 ≡ some y → x < 2 ^ 64 → y < 2 ^ 64
+      → (value xs < 2 ^ 128) × (y * 2 ^ 64 + x ≡ value xs)
+  with_two {x} {y} two first second small_x small_y =
+      let same : value xs ≡ x + y * 2 ^ 64 = ap value (two_digits xs two first second) ∙ value_two x y in
+      (omega only (same, small_x, small_y), omega only (same))
+
+pub convert-impl-From-u128-for-BigUint-from-trim-requires :
+    needs.convert-impl-From-u128-for-BigUint-from-trim-requires-goal
+convert-impl-From-u128-for-BigUint-from-trim-requires known =
+    subst AreDigits (sym known.vec!from_array-digits.ensures.value)
+      (digits_append {xs = [ known.args.value % 2 ^ 64 ]} {ys = [ known.args.value / 2 ^ 64 ]} (digits_one (omega only))
+        (digits_one {x = known.args.value / 2 ^ 64} (omega only (known.ranges.value))))
+
+pub convert-impl-From-u128-for-BigUint-from-returns : needs.convert-impl-From-u128-for-BigUint-from-returns-goal
+convert-impl-From-u128-for-BigUint-from-returns known =
+    known.trim.ensures.value.2 ∙ ap value known.vec!from_array-digits.ensures.value ∙ value_two _ _
+    ∙ omega only (div-add-mod known.args.value (2 ^ 64))
+
+pub convert-impl-BigUint-to_u64-returns : needs.convert-impl-BigUint-to_u64-returns-goal
+convert-impl-BigUint-to_u64-returns known =
+    let xs = known.fields_of-self.digits in
+    let is = known.fields_of-self.is in
+    let long = known.len.ensures.value in
+    elim known.match-len.branch [
+      inl way ↦
+        let (small, same) = with_none xs known.invariant_of-self.is_number.1 (sym long ∙ way.in_0.is) in
+        subst (λ it. Fits it (2 ^ 64) known.args.self.now) (sym way.value-is) (omega only (small, is), same ∙ sym is)
+    | inr (inl way) ↦
+        let digit = ap (λ it. get_elem? it 0) (sym way.deref.ensures.value) ∙ way.element-value.is in
+        let (small, same) = with_one xs known.invariant_of-self.is_number.1 (sym long ∙ way.in_1.is) digit
+          (way.deref.range-items 0 _ way.element-value.is) in
+        subst (λ it. Fits it (2 ^ 64) known.args.self.now) (sym way.value-is) (omega only (small, is), same ∙ sym is)
+    | inr (inr way) ↦
+        let others = way.in_default.is in
+        let many =
+            large xs 1 known.invariant_of-self.is_number.1 (more_than_one (length xs) (λ it. others.0 (long ∙ it))
+          λ it. others.1.0 (long ∙ it)) in
+        subst (λ it. Fits it (2 ^ 64) known.args.self.now) (sym way.value-is)
+          λ small. absurd (omega only (small, is, many, weight-one))
+    ]
+
+pub convert-impl-BigUint-to_u128-returns : needs.convert-impl-BigUint-to_u128-returns-goal
+convert-impl-BigUint-to_u128-returns known =
+    let xs = known.fields_of-self.digits in
+    let is = known.fields_of-self.is in
+    let long = known.len.ensures.value in
+    elim known.match-len.branch [
+      inl way ↦
+        let (small, same) = with_none xs known.invariant_of-self.is_number.1 (sym long ∙ way.in_0.is) in
+        subst (λ it. Fits it (2 ^ 128) known.args.self.now) (sym way.value-is) (omega only (small, is), same ∙ sym is)
+    | inr (inl way) ↦
+        let digit = ap (λ it. get_elem? it 0) (sym way.deref.ensures.value) ∙ way.element-value.is in
+        let (small, same) = with_one xs known.invariant_of-self.is_number.1 (sym long ∙ way.in_1.is) digit
+          (way.deref.range-items 0 _ way.element-value.is) in
+        subst (λ it. Fits it (2 ^ 128) known.args.self.now) (sym way.value-is) (omega only (small, is), same ∙ sym is)
+    | inr (inr (inl way)) ↦
+        let first = ap (λ it. get_elem? it 0) (sym way.deref-in_2-2.ensures.value) ∙ way.element-value-2.is in
+        let second = ap (λ it. get_elem? it 1) (sym way.deref-in_2.ensures.value) ∙ way.element-value.is in
+        let (small, same) = with_two xs known.invariant_of-self.is_number.1 (sym long ∙ way.in_2.is) first second
+          way.ranges-value-2.value way.ranges-value.value in
+        subst (λ it. Fits it (2 ^ 128) known.args.self.now) (sym way.value-is) (omega only (small, is), same ∙ sym is)
+    | inr (inr (inr way)) ↦
+        let others = way.in_default.is in
+        let many = large xs 2 known.invariant_of-self.is_number.1
+          (more_than_two (length xs) (λ it. others.0 (long ∙ it)) (λ it. others.1.0 (long ∙ it))
+            λ it. others.1.1.0 (long ∙ it)) in
+        subst (λ it. Fits it (2 ^ 128) known.args.self.now) (sym way.value-is)
+          λ small. absurd (omega only (small, is, many, weight_def 2))
+    ]

@@ -1,0 +1,12 @@
+{
+  "name": "num-bigint-rattle",
+  "version": "0.1.0",
+  "description": "Use num-bigint-rattle, proved integers of any size for Rattle: `BigUint` and `BigInt` with arithmetic, powers modulo a number, roots, common divisors, bits and text in any base.",
+  "author": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "license": "GPL-3.0-only",
+  "homepage": "https://github.com/jiayaoqijia/num-bigint-rattle",
+  "repository": "https://github.com/jiayaoqijia/num-bigint-rattle"
+}

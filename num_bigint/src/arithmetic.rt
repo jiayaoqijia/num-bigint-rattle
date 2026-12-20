@@ -1,0 +1,321 @@
+// Copyright 2026 The num-bigint-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What the operators do, and more of the kind.
+
+use std::cmp::Ordering;
+
+use digits::{Both, Either, Join, OneOf, compare};
+
+use crate::BigUint;
+
+impl BigUint {
+    // ---- Sums and differences
+
+    pub(crate) fn plus(&self, other: &BigUint) -> BigUint
+        ensures { result ≡ self.now + other.now }
+    {
+        BigUint { digits: digits::sum(&self.digits, &other.digits) }
+    }
+
+    pub(crate) fn add_number(&mut self, other: &BigUint)
+        ensures { self.new ≡ self.old + other.now }
+    {
+        digits::add_to(&mut self.digits, &other.digits);
+    }
+
+    pub(crate) fn add_digit(&mut self, other: u64)
+        ensures { self.new ≡ self.old + other }
+    {
+        digits::add_to(&mut self.digits, &[other]);
+    }
+
+    pub(crate) fn subtract_number(&mut self, other: &BigUint)
+        ensures { other.now ≤ self.old × (self.new ≡ self.old - other.now) }
+        panics_only_if { self.old < other.now }
+    {
+        assert!(
+            compare(&self.digits, &other.digits) != Ordering::Less,
+            "Cannot subtract b from a because b is larger than a.",
+        );
+        digits::subtract_from(&mut self.digits, &other.digits);
+    }
+
+    pub(crate) fn minus(&self, other: &BigUint) -> BigUint
+        ensures { other.now ≤ self.now × (result ≡ self.now - other.now) }
+        panics_only_if { self.now < other.now }
+    {
+        assert!(
+            compare(&self.digits, &other.digits) != Ordering::Less,
+            "Cannot subtract b from a because b is larger than a.",
+        );
+        self.difference(other)
+    }
+
+    /// `self - other`, where that is known to be no less than 0.
+    pub(crate) fn difference(&self, other: &BigUint) -> BigUint
+        requires { other.now ≤ self.now }
+        ensures { result ≡ self.now - other.now }
+    {
+        let mut left = self.clone();
+        digits::subtract_from(&mut left.digits, &other.digits);
+        left
+    }
+
+    pub(crate) fn subtract_digit(&mut self, other: u64)
+        ensures { other ≤ self.old × (self.new ≡ self.old - other) }
+        panics_only_if { self.old < other }
+    {
+        assert!(!self.is_below(other), "Cannot subtract b from a because b is larger than a.");
+        if other > 0 {
+            digits::subtract_from(&mut self.digits, &[other]);
+        }
+    }
+
+    /// Whether `self < digit`.
+    pub(crate) fn is_below(&self, digit: u64) -> bool
+        ensures { result ≡ ltb self.now digit }
+    {
+        match self.to_u64() {
+            Some(it) => it < digit,
+            None => false,
+        }
+    }
+
+    /// `self - other`, if there is enough.
+    pub fn checked_sub(&self, other: &BigUint) -> Option<BigUint>
+        ensures { specs.int.SomeIf result (other.now ≤ self.now) (self.now - other.now) }
+    {
+        if compare(&self.digits, &other.digits) == Ordering::Less {
+            return None;
+        }
+        let mut left = self.digits.clone();
+        digits::subtract_from(&mut left, &other.digits);
+        Some(BigUint { digits: left })
+    }
+
+    /// `self + other`. It is never `None`.
+    pub fn checked_add(&self, other: &BigUint) -> Option<BigUint>
+        ensures { result ≡ Some (self.now + other.now) }
+    {
+        Some(self.plus(other))
+    }
+
+    // ---- Products
+
+    pub(crate) fn times(&self, other: &BigUint) -> BigUint
+        ensures { result ≡ self.now * other.now }
+    {
+        BigUint { digits: digits::product(&self.digits, &other.digits) }
+    }
+
+    pub(crate) fn multiply_number(&mut self, other: &BigUint)
+        ensures { self.new ≡ self.old * other.now }
+    {
+        *self = self.times(other);
+    }
+
+    pub(crate) fn multiply_digit(&mut self, other: u64)
+        ensures { self.new ≡ self.old * other }
+    {
+        digits::multiply_add(&mut self.digits, other, 0);
+        digits::trim(&mut self.digits);
+    }
+
+    /// `self * other`. It is never `None`.
+    pub fn checked_mul(&self, other: &BigUint) -> Option<BigUint>
+        ensures { result ≡ Some (self.now * other.now) }
+    {
+        Some(self.times(other))
+    }
+
+    // ---- Quotients
+
+    /// `self / other` and `self % other`. It panics if `other` is 0.
+    pub fn div_rem(&self, other: &BigUint) -> (BigUint, BigUint)
+        ensures {
+            (0 < other.now) × (result.0 ≡ self.now / other.now) × (result.1 ≡ self.now % other.now)
+        }
+        panics_only_if { other.now ≡ 0 }
+    {
+        assert!(!other.is_zero(), "attempt to divide by zero");
+        let (quotient, rest) = digits::div_rem(&self.digits, &other.digits);
+        (BigUint { digits: quotient }, BigUint { digits: rest })
+    }
+
+    pub(crate) fn over(&self, other: &BigUint) -> BigUint
+        ensures { (0 < other.now) × (result ≡ self.now / other.now) }
+        panics_only_if { other.now ≡ 0 }
+    {
+        self.div_rem(other).0
+    }
+
+    pub(crate) fn modulo(&self, other: &BigUint) -> BigUint
+        ensures { (0 < other.now) × (result ≡ self.now % other.now) }
+        panics_only_if { other.now ≡ 0 }
+    {
+        self.div_rem(other).1
+    }
+
+    pub(crate) fn divide_number(&mut self, other: &BigUint)
+        ensures { (0 < other.now) × (self.new ≡ self.old / other.now) }
+        panics_only_if { other.now ≡ 0 }
+    {
+        *self = self.over(other);
+    }
+
+    pub(crate) fn reduce_number(&mut self, other: &BigUint)
+        ensures { (0 < other.now) × (self.new ≡ self.old % other.now) }
+        panics_only_if { other.now ≡ 0 }
+    {
+        if compare(&self.digits, &other.digits) != Ordering::Less {
+            *self = self.modulo(other);
+        }
+    }
+
+    pub(crate) fn divide_digit(&mut self, other: u64)
+        ensures { (0 < other) × (self.new ≡ self.old / other) }
+        panics_only_if { other ≡ 0 }
+    {
+        assert!(other != 0, "attempt to divide by zero");
+        digits::divide_by_digit(&mut self.digits, other);
+        digits::trim(&mut self.digits);
+    }
+
+    pub(crate) fn reduce_digit(&mut self, other: u64)
+        ensures { (0 < other) × (self.new ≡ self.old % other) }
+        panics_only_if { other ≡ 0 }
+    {
+        assert!(other != 0, "attempt to divide by zero");
+        *self = BigUint::of_digit(digits::rest_by_digit(&self.digits, other));
+    }
+
+    /// `self / other`, unless `other` is 0.
+    pub fn checked_div(&self, other: &BigUint) -> Option<BigUint>
+        ensures { specs.int.SomeIf result (0 < other.now) (self.now / other.now) }
+    {
+        if other.is_zero() { None } else { Some(self.over(other)) }
+    }
+
+    /// The same as `/`. It panics if `other` is 0.
+    pub fn div_floor(&self, other: &BigUint) -> BigUint
+        ensures { (0 < other.now) × (result ≡ self.now / other.now) }
+        panics_only_if { other.now ≡ 0 }
+    {
+        self.over(other)
+    }
+
+    /// The same as `%`. It panics if `other` is 0.
+    pub fn mod_floor(&self, other: &BigUint) -> BigUint
+        ensures { (0 < other.now) × (result ≡ self.now % other.now) }
+        panics_only_if { other.now ≡ 0 }
+    {
+        self.modulo(other)
+    }
+
+    /// `self / other`, rounded up. It panics if `other` is 0.
+    pub fn div_ceil(&self, other: &BigUint) -> BigUint
+        ensures { (0 < other.now) × (result ≡ (self.now + (other.now - 1)) / other.now) }
+        panics_only_if { other.now ≡ 0 }
+    {
+        let (mut quotient, rest) = self.div_rem(other);
+        if !rest.is_zero() {
+            quotient.add_digit(1);
+        }
+        quotient
+    }
+
+    /// The least multiple of `other` that isn't below `self`. It panics if `other` is 0.
+    pub fn next_multiple_of(&self, other: &BigUint) -> BigUint
+        ensures { (0 < other.now) × (result ≡ (self.now + (other.now - 1)) / other.now * other.now) }
+        panics_only_if { other.now ≡ 0 }
+    {
+        self.div_ceil(other).times(other)
+    }
+
+    /// The greatest multiple of `other` that isn't above `self`. It panics if `other` is 0.
+    pub fn prev_multiple_of(&self, other: &BigUint) -> BigUint
+        ensures { (0 < other.now) × (result ≡ self.now / other.now * other.now) }
+        panics_only_if { other.now ≡ 0 }
+    {
+        self.minus(&self.modulo(other))
+    }
+
+    /// Whether `self` is a multiple of `other`. Only 0 is a multiple of 0.
+    pub fn is_multiple_of(&self, other: &BigUint) -> bool
+        ensures { result ≡ eqb (self.now % other.now) 0 }
+    {
+        if other.is_zero() { self.is_zero() } else { self.modulo(other).is_zero() }
+    }
+
+    // ---- All bits
+
+    pub(crate) fn and(&self, other: &BigUint) -> BigUint
+        ensures { result ≡ bit_and self.now other.now }
+    {
+        let mut made = self.clone();
+        digits::join_with(Both, &mut made.digits, &other.digits);
+        made
+    }
+
+    pub(crate) fn or(&self, other: &BigUint) -> BigUint
+        ensures { result ≡ bit_or self.now other.now }
+    {
+        let mut made = self.clone();
+        digits::join_with(Either, &mut made.digits, &other.digits);
+        made
+    }
+
+    /// The bits of `self` that `other` hasn't got.
+    pub(crate) fn without(&self, other: &BigUint) -> BigUint
+        ensures { result ≡ bit_xor self.now (bit_and self.now other.now) }
+    {
+        self.xor(&self.and(other))
+    }
+
+    pub(crate) fn xor(&self, other: &BigUint) -> BigUint
+        ensures { result ≡ bit_xor self.now other.now }
+    {
+        let mut made = self.clone();
+        digits::join_with(OneOf, &mut made.digits, &other.digits);
+        made
+    }
+
+    pub(crate) fn and_number(&mut self, other: &BigUint)
+        ensures { self.new ≡ bit_and self.old other.now }
+    {
+        digits::join_with(Both, &mut self.digits, &other.digits);
+    }
+
+    pub(crate) fn or_number(&mut self, other: &BigUint)
+        ensures { self.new ≡ bit_or self.old other.now }
+    {
+        digits::join_with(Either, &mut self.digits, &other.digits);
+    }
+
+    pub(crate) fn xor_number(&mut self, other: &BigUint)
+        ensures { self.new ≡ bit_xor self.old other.now }
+    {
+        digits::join_with(OneOf, &mut self.digits, &other.digits);
+    }
+
+    // ---- Shifts
+
+    pub(crate) fn shifted_up(&self, bits: u64) -> BigUint
+        ensures { result ≡ self.now * 2 ^ bits }
+    {
+        BigUint { digits: digits::shifted_up(&self.digits, bits) }
+    }
+
+    pub(crate) fn shifted_down(&self, bits: u64) -> BigUint
+        ensures { result ≡ self.now / 2 ^ bits }
+    {
+        BigUint { digits: digits::shifted_down(&self.digits, bits) }
+    }
+
+    pub(crate) fn shift_down(&mut self, bits: u64)
+        ensures { self.new ≡ self.old / 2 ^ bits }
+    {
+        digits::shift_down_by(&mut self.digits, bits);
+    }
+}

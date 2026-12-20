@@ -1,0 +1,478 @@
+// Copyright 2026 The num-bigint-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The operators, on numbers and on references to them.
+
+use std::ops::{
+    Add, AddAssign, BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, BitXorAssign, Div, DivAssign, Mul, MulAssign, Neg,
+    Not, Rem, RemAssign, Shl, ShlAssign, Shr, ShrAssign, Sub, SubAssign,
+};
+
+use crate::{BigInt, BigUint};
+
+/// An operator on two numbers. `$make` takes references, and `$change` works in place.
+macro_rules! of_numbers {
+    ($Number:ident $($Trait:ident $method:ident, $Assign:ident $assign:ident: $make:ident $change:ident $Gives:path,
+      $Panics:path;)*) => {$(
+        impl<'a, 'b> $Trait<&'b $Number> for &'a $Number {
+            type Output = $Number;
+
+            ghost gives = { λ a b. $Gives a.now b.now };
+
+            #[inline]
+            fn $method(self, other: &'b $Number) -> $Number
+                panics_only_if { $Panics self.now other.now }
+            {
+                self.$make(other)
+            }
+        }
+
+        impl<'a> $Trait<$Number> for &'a $Number {
+            type Output = $Number;
+
+            ghost gives = { λ a b. $Gives a.now b };
+
+            #[inline]
+            fn $method(self, other: $Number) -> $Number
+                panics_only_if { $Panics self.now other }
+            {
+                self.$make(&other)
+            }
+        }
+
+        impl<'a> $Trait<&'a $Number> for $Number {
+            type Output = $Number;
+
+            ghost gives = { λ a b. $Gives a b.now };
+
+            #[inline]
+            fn $method(self, other: &'a $Number) -> $Number
+                panics_only_if { $Panics self other.now }
+            {
+                let mut made = self;
+                made.$change(other);
+                made
+            }
+        }
+
+        impl $Trait<$Number> for $Number {
+            type Output = $Number;
+
+            ghost gives = { $Gives };
+
+            #[inline]
+            fn $method(self, other: $Number) -> $Number
+                panics_only_if { $Panics self other }
+            {
+                let mut made = self;
+                made.$change(&other);
+                made
+            }
+        }
+
+        impl<'a> $Assign<&'a $Number> for $Number {
+            ghost gives = { λ a b. $Gives a b.now };
+
+            #[inline]
+            fn $assign(&mut self, other: &'a $Number)
+                panics_only_if { $Panics self.old other.now }
+            {
+                self.$change(other);
+            }
+        }
+
+        impl $Assign<$Number> for $Number {
+            ghost gives = { $Gives };
+
+            #[inline]
+            fn $assign(&mut self, other: $Number)
+                panics_only_if { $Panics self.old other }
+            {
+                self.$change(&other);
+            }
+        }
+    )*};
+}
+
+of_numbers! { BigUint
+    Add add, AddAssign add_assign: plus add_number specs::IsSum, specs::Never;
+    Sub sub, SubAssign sub_assign: minus subtract_number specs::IsDifference, specs::IsLess;
+    Mul mul, MulAssign mul_assign: times multiply_number specs::IsProduct, specs::Never;
+    Div div, DivAssign div_assign: over divide_number specs::IsQuotient, specs::ByZero;
+    Rem rem, RemAssign rem_assign: modulo reduce_number specs::IsRest, specs::ByZero;
+    BitAnd bitand, BitAndAssign bitand_assign: and and_number specs::AreBoth, specs::Never;
+    BitOr bitor, BitOrAssign bitor_assign: or or_number specs::AreEither, specs::Never;
+    BitXor bitxor, BitXorAssign bitxor_assign: xor xor_number specs::AreOneOf, specs::Never;
+}
+
+of_numbers! { BigInt
+    Add add, AddAssign add_assign: plus add_number specs::IsIntSum, specs::NeverInt;
+    Sub sub, SubAssign sub_assign: minus subtract_number specs::IsIntDifference, specs::NeverInt;
+    Mul mul, MulAssign mul_assign: times multiply_number specs::IsIntProduct, specs::NeverInt;
+    Div div, DivAssign div_assign: over divide_number specs::IsIntQuotient, specs::ByIntZero;
+    Rem rem, RemAssign rem_assign: modulo reduce_number specs::IsIntRest, specs::ByIntZero;
+    BitAnd bitand, BitAndAssign bitand_assign: and and_number specs::HasBoth, specs::NeverInt;
+    BitOr bitor, BitOrAssign bitor_assign: or or_number specs::HasEither, specs::NeverInt;
+    BitXor bitxor, BitXorAssign bitxor_assign: xor xor_number specs::HasOneOf, specs::NeverInt;
+}
+
+/// An operator on a number and an integer of the machine.
+macro_rules! with_digits {
+    ($($T:ident)*) => {$(
+        with_digit! { $T
+            Add add, AddAssign add_assign: add_digit specs::IsSum, specs::Never;
+            Sub sub, SubAssign sub_assign: subtract_digit specs::IsDifference, specs::IsLess;
+            Mul mul, MulAssign mul_assign: multiply_digit specs::IsProduct, specs::Never;
+            Div div, DivAssign div_assign: divide_digit specs::IsQuotient, specs::ByZero;
+            Rem rem, RemAssign rem_assign: reduce_digit specs::IsRest, specs::ByZero;
+        }
+    )*};
+}
+
+macro_rules! with_digit {
+    ($T:ident $($Trait:ident $method:ident, $Assign:ident $assign:ident: $change:ident $Gives:path,
+      $Panics:path;)*) => {$(
+        impl $Trait<$T> for BigUint {
+            type Output = BigUint;
+
+            ghost gives = { $Gives };
+
+            #[inline]
+            fn $method(self, other: $T) -> BigUint
+                panics_only_if { $Panics self other }
+            {
+                let mut made = self;
+                made.$change(other as u64);
+                made
+            }
+        }
+
+        impl<'a> $Trait<$T> for &'a BigUint {
+            type Output = BigUint;
+
+            ghost gives = { λ a b. $Gives a.now b };
+
+            #[inline]
+            fn $method(self, other: $T) -> BigUint
+                panics_only_if { $Panics self.now other }
+            {
+                let mut made = self.clone();
+                made.$change(other as u64);
+                made
+            }
+        }
+
+        impl $Trait<BigUint> for $T {
+            type Output = BigUint;
+
+            ghost gives = { $Gives };
+
+            #[inline]
+            fn $method(self, other: BigUint) -> BigUint
+                panics_only_if { $Panics self other }
+            {
+                $Trait::$method(BigUint::from(self), other)
+            }
+        }
+
+        impl<'a> $Trait<&'a BigUint> for $T {
+            type Output = BigUint;
+
+            ghost gives = { λ a b. $Gives a b.now };
+
+            #[inline]
+            fn $method(self, other: &'a BigUint) -> BigUint
+                panics_only_if { $Panics self other.now }
+            {
+                $Trait::$method(BigUint::from(self), other)
+            }
+        }
+
+        impl $Assign<$T> for BigUint {
+            ghost gives = { $Gives };
+
+            #[inline]
+            fn $assign(&mut self, other: $T)
+                panics_only_if { $Panics self.old other }
+            {
+                self.$change(other as u64);
+            }
+        }
+    )*};
+}
+
+with_digits!(u8 u16 u32 u64 usize);
+
+/// The sign and the magnitude of an integer of the machine.
+macro_rules! parts {
+    (natural $number:ident) => { (false, $number as u64) };
+    (same $number:ident) => { ($number < 0, $number.unsigned_abs() as u64) };
+}
+
+/// An operator on a `BigInt` and an integer of the machine. `$of` turns that into an integer, in clauses.
+macro_rules! int_with_digits {
+    ($($T:ident $kind:ident $of:path;)*) => {$(
+        int_with_digit! { $T $kind $of;
+            Add add, AddAssign add_assign: add_digit specs::IsIntSum, specs::NeverInt;
+            Sub sub, SubAssign sub_assign: subtract_digit specs::IsIntDifference, specs::NeverInt;
+            Mul mul, MulAssign mul_assign: multiply_digit specs::IsIntProduct, specs::NeverInt;
+            Div div, DivAssign div_assign: divide_digit specs::IsIntQuotient, specs::ByIntZero;
+            Rem rem, RemAssign rem_assign: reduce_digit specs::IsIntRest, specs::ByIntZero;
+        }
+    )*};
+}
+
+macro_rules! int_with_digit {
+    (
+        $T:ident $kind:ident $of:path;
+        $($Trait:ident $method:ident, $Assign:ident $assign:ident: $change:ident $Gives:path, $Panics:path;)*
+    ) => {$(
+        impl $Trait<$T> for BigInt {
+            type Output = BigInt;
+
+            ghost gives = { λ a b. $Gives a ($of b) };
+
+            #[inline]
+            fn $method(self, other: $T) -> BigInt
+                panics_only_if { $Panics self ($of other) }
+            {
+                let mut made = self;
+                let (is_negative, magnitude) = parts!($kind other);
+                made.$change(is_negative, magnitude);
+                made
+            }
+        }
+
+        impl<'a> $Trait<$T> for &'a BigInt {
+            type Output = BigInt;
+
+            ghost gives = { λ a b. $Gives a.now ($of b) };
+
+            #[inline]
+            fn $method(self, other: $T) -> BigInt
+                panics_only_if { $Panics self.now ($of other) }
+            {
+                let mut made = self.clone();
+                let (is_negative, magnitude) = parts!($kind other);
+                made.$change(is_negative, magnitude);
+                made
+            }
+        }
+
+        impl $Trait<BigInt> for $T {
+            type Output = BigInt;
+
+            ghost gives = { λ a b. $Gives ($of a) b };
+
+            #[inline]
+            fn $method(self, other: BigInt) -> BigInt
+                panics_only_if { $Panics ($of self) other }
+            {
+                $Trait::$method(BigInt::from(self), other)
+            }
+        }
+
+        impl<'a> $Trait<&'a BigInt> for $T {
+            type Output = BigInt;
+
+            ghost gives = { λ a b. $Gives ($of a) b.now };
+
+            #[inline]
+            fn $method(self, other: &'a BigInt) -> BigInt
+                panics_only_if { $Panics ($of self) other.now }
+            {
+                $Trait::$method(BigInt::from(self), other)
+            }
+        }
+
+        impl $Assign<$T> for BigInt {
+            ghost gives = { λ a b. $Gives a ($of b) };
+
+            #[inline]
+            fn $assign(&mut self, other: $T)
+                panics_only_if { $Panics self.old ($of other) }
+            {
+                let (is_negative, magnitude) = parts!($kind other);
+                self.$change(is_negative, magnitude);
+            }
+        }
+    )*};
+}
+
+int_with_digits! {
+    u8 natural specs::integer;
+    u16 natural specs::integer;
+    u32 natural specs::integer;
+    u64 natural specs::integer;
+    usize natural specs::integer;
+    i8 same specs::same;
+    i16 same specs::same;
+    i32 same specs::same;
+    i64 same specs::same;
+    isize same specs::same;
+}
+
+/// A shift by any number of bits. A `BigInt` is rounded down by `>>`.
+macro_rules! shifts {
+    ($($T:ident)*) => {$(
+        shift! { $T BigUint
+            Shl shl, ShlAssign shl_assign: shifted_up specs::IsShiftedUp;
+            Shr shr, ShrAssign shr_assign: shifted_down specs::IsShiftedDown;
+        }
+        shift! { $T BigInt
+            Shl shl, ShlAssign shl_assign: shifted_up specs::IsIntShiftedUp;
+            Shr shr, ShrAssign shr_assign: shifted_down specs::IsIntShiftedDown;
+        }
+    )*};
+}
+
+macro_rules! shift {
+    ($T:ident $Number:ident $($Trait:ident $method:ident,
+      $Assign:ident $assign:ident: $make:ident $Gives:path;)*) => {$(
+        impl<'a> $Trait<$T> for &'a $Number {
+            type Output = $Number;
+
+            ghost gives = { λ a bits. $Gives a.now bits };
+
+            #[inline]
+            fn $method(self, bits: $T) -> $Number {
+                self.$make(bits as u64)
+            }
+        }
+
+        impl $Trait<$T> for $Number {
+            type Output = $Number;
+
+            ghost gives = { $Gives };
+
+            #[inline]
+            fn $method(self, bits: $T) -> $Number {
+                self.$make(bits as u64)
+            }
+        }
+
+        impl $Assign<$T> for $Number {
+            ghost gives = { $Gives };
+
+            #[inline]
+            fn $assign(&mut self, bits: $T) {
+                *self = self.$make(bits as u64);
+            }
+        }
+    )*};
+}
+
+shifts!(u8 u16 u32 u64 usize);
+
+/// The same by a number that has a sign. It panics if the number is negative.
+macro_rules! signed_shifts {
+    ($($T:ident)*) => {$(
+        signed_shift! { $T BigUint
+            Shl shl, ShlAssign shl_assign: shifted_up specs::IsShiftedUp;
+            Shr shr, ShrAssign shr_assign: shifted_down specs::IsShiftedDown;
+        }
+        signed_shift! { $T BigInt
+            Shl shl, ShlAssign shl_assign: shifted_up specs::IsIntShiftedUp;
+            Shr shr, ShrAssign shr_assign: shifted_down specs::IsIntShiftedDown;
+        }
+    )*};
+}
+
+macro_rules! signed_shift {
+    ($T:ident $Number:ident $($Trait:ident $method:ident,
+      $Assign:ident $assign:ident: $make:ident $Gives:path;)*) => {$(
+        impl<'a> $Trait<$T> for &'a $Number {
+            type Output = $Number;
+
+            ghost gives = { λ a bits result. (pos 0 ≤ℤ bits) × $Gives a.now (specs.magnitude bits) result };
+
+            #[inline]
+            fn $method(self, bits: $T) -> $Number
+                panics_only_if { bits <ℤ pos 0 }
+            {
+                assert!(bits >= 0, "attempt to shift with a negative number");
+                self.$make(bits as u64)
+            }
+        }
+
+        impl $Trait<$T> for $Number {
+            type Output = $Number;
+
+            ghost gives = { λ a bits result. (pos 0 ≤ℤ bits) × $Gives a (specs.magnitude bits) result };
+
+            #[inline]
+            fn $method(self, bits: $T) -> $Number
+                panics_only_if { bits <ℤ pos 0 }
+            {
+                assert!(bits >= 0, "attempt to shift with a negative number");
+                self.$make(bits as u64)
+            }
+        }
+
+        impl $Assign<$T> for $Number {
+            ghost gives = { λ a bits result. (pos 0 ≤ℤ bits) × $Gives a (specs.magnitude bits) result };
+
+            #[inline]
+            fn $assign(&mut self, bits: $T)
+                panics_only_if { bits <ℤ pos 0 }
+            {
+                assert!(bits >= 0, "attempt to shift with a negative number");
+                *self = self.$make(bits as u64);
+            }
+        }
+    )*};
+}
+
+signed_shifts!(i8 i16 i32 i64 isize);
+
+// ---- One number
+
+impl Neg for BigInt {
+    type Output = BigInt;
+
+    ghost gives = { λ it result. result ≡ specs.neg_ℤ it };
+
+    #[inline]
+    fn neg(self) -> BigInt {
+        let BigInt { is_negative, magnitude } = self;
+        BigInt::of(!is_negative, magnitude)
+    }
+}
+
+impl<'a> Neg for &'a BigInt {
+    type Output = BigInt;
+
+    ghost gives = { λ it result. result ≡ specs.neg_ℤ it.now };
+
+    #[inline]
+    fn neg(self) -> BigInt {
+        self.negated()
+    }
+}
+
+/// Every bit is turned around, so it is `-self - 1`.
+impl Not for BigInt {
+    type Output = BigInt;
+
+    ghost gives = { λ it result. result ≡ specs.neg_ℤ it -ℤ pos 1 };
+
+    #[inline]
+    fn not(self) -> BigInt {
+        let mut turned = -self;
+        turned.subtract_digit(false, 1);
+        turned
+    }
+}
+
+impl<'a> Not for &'a BigInt {
+    type Output = BigInt;
+
+    ghost gives = { λ it result. result ≡ specs.neg_ℤ it.now -ℤ pos 1 };
+
+    #[inline]
+    fn not(self) -> BigInt {
+        let mut turned = self.negated();
+        turned.subtract_digit(false, 1);
+        turned
+    }
+}

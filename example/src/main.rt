@@ -1,0 +1,57 @@
+// Copyright 2026 The num-bigint-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A product and a mean that never overflow, with proofs.
+
+use num_bigint::{BigInt, BigUint};
+
+/// `1 * 2 * .. * n`
+#[total]
+pub fn factorial(n: u32) -> BigUint
+    ensures { result ≡ specs.factorial n }
+{
+    let mut product = BigUint::one();
+    let mut i = 0;
+    while i < n {
+        i += 1;
+        product *= i;
+    }
+    product
+}
+
+/// The mean of the numbers, rounded down. No numbers have none.
+#[total]
+pub fn mean(numbers: &[i64]) -> Option<BigInt>
+    ensures { numbers.now ≡ [] → result ≡ None }
+    ensures { numbers.now ≢ [] → result ≡ Some (specs.div_floor (specs.sum numbers.now) (pos (length numbers.now))) }
+{
+    if numbers.is_empty() {
+        return None;
+    }
+    let mut sum = BigInt::zero();
+    for &number in numbers {
+        sum += number;
+    }
+    Some(sum.div_floor(&BigInt::from(numbers.len())))
+}
+
+#[unconfined]
+fn main() {
+    println!("30! = {}", factorial(30));
+    assert!(mean(&[i64::MAX, i64::MAX, -3]) == Some(BigInt::from(6_148_914_691_236_517_203_u64)));
+    assert!(mean(&[-1, -2]) == Some(BigInt::from(-2)) && mean(&[]).is_none());
+
+    let a: BigUint = "340282366920938463463374607431768211507".parse().unwrap();
+    let b = BigUint::from_bytes_be(&[0x12, 0x34, 0x56]);
+    println!("{} and {} left", &a / &b, &a % &b);
+    println!("{:#x}", &a * &b + 1u32);
+
+    // `a` is prime, so this is 1.
+    assert!(b.modpow(&(&a - 1u32), &a).is_one());
+    let inverse = b.modinv(&a).unwrap();
+    assert!((&b * &inverse % &a).is_one());
+
+    let c = -BigInt::from(a.clone());
+    assert!(&c / 2 == -BigInt::from(&a / 2u32) && (&c >> 1) == &c / 2 - 1);
+    assert!("12x".parse::<BigInt>().is_err() && a.to_u64().is_none());
+}

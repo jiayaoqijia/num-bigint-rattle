@@ -1,0 +1,474 @@
+// Copyright 2026 The num-bigint-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What the operators do on integers, and more of the kind.
+
+use std::cmp::Ordering;
+
+use crate::{BigInt, BigUint};
+
+impl BigInt {
+    // ---- Sums and differences
+
+    /// `self` and the number with this sign and this magnitude.
+    fn sum(&self, is_negative: bool, magnitude: &BigUint) -> BigInt
+        ensures { result ≡ self.now +ℤ specs.signed is_negative magnitude.now }
+    {
+        if self.is_negative == is_negative {
+            BigInt::of(is_negative, self.magnitude.plus(magnitude))
+        } else if self.magnitude.cmp(magnitude) == Ordering::Less {
+            BigInt::of(is_negative, magnitude.difference(&self.magnitude))
+        } else {
+            BigInt::of(self.is_negative, self.magnitude.difference(magnitude))
+        }
+    }
+
+    /// The same in place.
+    fn sum_in_place(&mut self, is_negative: bool, magnitude: &BigUint)
+        ensures { self.new ≡ self.old +ℤ specs.signed is_negative magnitude.now }
+    {
+        if self.is_negative == is_negative {
+            self.magnitude.add_number(magnitude);
+        } else {
+            *self = self.sum(is_negative, magnitude);
+        }
+    }
+
+    pub(crate) fn plus(&self, other: &BigInt) -> BigInt
+        ensures { result ≡ self.now +ℤ other.now }
+    {
+        self.sum(other.is_negative, &other.magnitude)
+    }
+
+    pub(crate) fn minus(&self, other: &BigInt) -> BigInt
+        ensures { result ≡ self.now -ℤ other.now }
+    {
+        self.sum(!other.is_negative, &other.magnitude)
+    }
+
+    pub(crate) fn add_number(&mut self, other: &BigInt)
+        ensures { self.new ≡ self.old +ℤ other.now }
+    {
+        self.sum_in_place(other.is_negative, &other.magnitude);
+    }
+
+    pub(crate) fn subtract_number(&mut self, other: &BigInt)
+        ensures { self.new ≡ self.old -ℤ other.now }
+    {
+        self.sum_in_place(!other.is_negative, &other.magnitude);
+    }
+
+    pub(crate) fn negated(&self) -> BigInt
+        ensures { result ≡ specs.neg_ℤ self.now }
+    {
+        BigInt::of(!self.is_negative, self.magnitude.clone())
+    }
+
+    /// `self + other`. It is never `None`.
+    pub fn checked_add(&self, other: &BigInt) -> Option<BigInt>
+        ensures { result ≡ Some (self.now +ℤ other.now) }
+    {
+        Some(self.plus(other))
+    }
+
+    /// `self - other`. It is never `None`.
+    pub fn checked_sub(&self, other: &BigInt) -> Option<BigInt>
+        ensures { result ≡ Some (self.now -ℤ other.now) }
+    {
+        Some(self.minus(other))
+    }
+
+    /// `self - other`, or 0 if that is negative.
+    pub fn abs_sub(&self, other: &BigInt) -> BigInt
+        ensures { result ≡ cond (specs.leb_ℤ self.now other.now) (pos 0) (self.now -ℤ other.now) }
+    {
+        let difference = self.minus(other);
+        if difference.is_negative { BigInt::zero() } else { difference }
+    }
+
+    // ---- Products
+
+    pub(crate) fn times(&self, other: &BigInt) -> BigInt
+        ensures { result ≡ self.now *ℤ other.now }
+    {
+        BigInt::of(self.is_negative != other.is_negative, self.magnitude.times(&other.magnitude))
+    }
+
+    pub(crate) fn multiply_number(&mut self, other: &BigInt)
+        ensures { self.new ≡ self.old *ℤ other.now }
+    {
+        *self = self.times(other);
+    }
+
+    /// `self * other`. It is never `None`.
+    pub fn checked_mul(&self, other: &BigInt) -> Option<BigInt>
+        ensures { result ≡ Some (self.now *ℤ other.now) }
+    {
+        Some(self.times(other))
+    }
+
+    // ---- Quotients that are rounded toward 0
+
+    /// `self / other` and `self % other`. The rest has the sign of `self`. It panics if `other` is 0.
+    pub fn div_rem(&self, other: &BigInt) -> (BigInt, BigInt)
+        ensures {
+            (other.now ≢ pos 0) × (result.0 ≡ specs.int.quotient self.now other.now)
+            × (result.1 ≡ specs.int.remainder self.now other.now)
+        }
+        panics_only_if { other.now ≡ pos 0 }
+    {
+        let (quotient, rest) = self.magnitude.div_rem(&other.magnitude);
+        (BigInt::of(self.is_negative != other.is_negative, quotient), BigInt::of(self.is_negative, rest))
+    }
+
+    pub(crate) fn over(&self, other: &BigInt) -> BigInt
+        ensures { (other.now ≢ pos 0) × (result ≡ specs.int.quotient self.now other.now) }
+        panics_only_if { other.now ≡ pos 0 }
+    {
+        self.div_rem(other).0
+    }
+
+    pub(crate) fn modulo(&self, other: &BigInt) -> BigInt
+        ensures { (other.now ≢ pos 0) × (result ≡ specs.int.remainder self.now other.now) }
+        panics_only_if { other.now ≡ pos 0 }
+    {
+        self.div_rem(other).1
+    }
+
+    pub(crate) fn divide_number(&mut self, other: &BigInt)
+        ensures { (other.now ≢ pos 0) × (self.new ≡ specs.int.quotient self.old other.now) }
+        panics_only_if { other.now ≡ pos 0 }
+    {
+        *self = self.over(other);
+    }
+
+    pub(crate) fn reduce_number(&mut self, other: &BigInt)
+        ensures { (other.now ≢ pos 0) × (self.new ≡ specs.int.remainder self.old other.now) }
+        panics_only_if { other.now ≡ pos 0 }
+    {
+        *self = self.modulo(other);
+    }
+
+    /// `self / other`, unless `other` is 0.
+    pub fn checked_div(&self, other: &BigInt) -> Option<BigInt>
+        ensures { specs.int.SomeIf result (other.now ≢ pos 0) (specs.int.quotient self.now other.now) }
+    {
+        if other.is_zero() { None } else { Some(self.over(other)) }
+    }
+
+    // ---- The same with one digit, in place
+
+    pub(crate) fn add_digit(&mut self, is_negative: bool, digit: u64)
+        ensures { self.new ≡ self.old +ℤ specs.signed is_negative digit }
+    {
+        if self.is_negative == is_negative {
+            self.magnitude.add_digit(digit);
+        } else if self.magnitude.is_below(digit) {
+            *self = self.sum(is_negative, &BigUint::of_digit(digit));
+        } else {
+            self.magnitude.subtract_digit(digit);
+            self.is_negative = self.is_negative && !self.magnitude.is_zero();
+        }
+    }
+
+    pub(crate) fn subtract_digit(&mut self, is_negative: bool, digit: u64)
+        ensures { self.new ≡ self.old -ℤ specs.signed is_negative digit }
+    {
+        self.add_digit(!is_negative, digit);
+    }
+
+    pub(crate) fn multiply_digit(&mut self, is_negative: bool, digit: u64)
+        ensures { self.new ≡ self.old *ℤ specs.signed is_negative digit }
+    {
+        self.magnitude.multiply_digit(digit);
+        self.is_negative = self.is_negative != is_negative && !self.magnitude.is_zero();
+    }
+
+    pub(crate) fn divide_digit(&mut self, is_negative: bool, digit: u64)
+        ensures {
+            (specs.signed is_negative digit ≢ pos 0)
+            × (self.new ≡ specs.int.quotient self.old (specs.signed is_negative digit))
+        }
+        panics_only_if { specs.signed is_negative digit ≡ pos 0 }
+    {
+        self.magnitude.divide_digit(digit);
+        self.is_negative = self.is_negative != is_negative && !self.magnitude.is_zero();
+    }
+
+    pub(crate) fn reduce_digit(&mut self, is_negative: bool, digit: u64)
+        ensures {
+            (specs.signed is_negative digit ≢ pos 0)
+            × (self.new ≡ specs.int.remainder self.old (specs.signed is_negative digit))
+        }
+        panics_only_if { specs.signed is_negative digit ≡ pos 0 }
+    {
+        self.magnitude.reduce_digit(digit);
+        self.is_negative = self.is_negative && !self.magnitude.is_zero();
+    }
+
+    // ---- Quotients that are rounded down
+
+    /// `self / other`, rounded down, and what is left. The rest has the sign of `other`. It panics if `other` is 0.
+    pub fn div_mod_floor(&self, other: &BigInt) -> (BigInt, BigInt)
+        ensures {
+            (other.now ≢ pos 0) × (result.0 ≡ specs.div_floor self.now other.now)
+            × (result.1 ≡ specs.mod_floor self.now other.now)
+        }
+        panics_only_if { other.now ≡ pos 0 }
+    {
+        let (mut quotient, mut rest) = self.magnitude.div_rem(&other.magnitude);
+        let is_negative = self.is_negative != other.is_negative;
+        if is_negative && !rest.is_zero() {
+            quotient.add_digit(1);
+            rest = other.magnitude.minus(&rest);
+        }
+        (BigInt::of(is_negative, quotient), BigInt::of(other.is_negative, rest))
+    }
+
+    /// `self / other`, rounded down. It panics if `other` is 0.
+    pub fn div_floor(&self, other: &BigInt) -> BigInt
+        ensures { (other.now ≢ pos 0) × (result ≡ specs.div_floor self.now other.now) }
+        panics_only_if { other.now ≡ pos 0 }
+    {
+        self.div_mod_floor(other).0
+    }
+
+    /// What `div_floor` leaves. It has the sign of `other`. It panics if `other` is 0.
+    pub fn mod_floor(&self, other: &BigInt) -> BigInt
+        ensures { (other.now ≢ pos 0) × (result ≡ specs.mod_floor self.now other.now) }
+        panics_only_if { other.now ≡ pos 0 }
+    {
+        self.div_mod_floor(other).1
+    }
+
+    /// `self / other`, rounded up. It panics if `other` is 0.
+    pub fn div_ceil(&self, other: &BigInt) -> BigInt
+        ensures { (other.now ≢ pos 0) × (result ≡ specs.div_ceil self.now other.now) }
+        panics_only_if { other.now ≡ pos 0 }
+    {
+        self.negated().div_floor(other).negated()
+    }
+
+    // ---- Quotients that leave no negative rest
+
+    /// The quotient whose rest is never negative, and that rest. It panics if `other` is 0.
+    pub fn div_rem_euclid(&self, other: &BigInt) -> (BigInt, BigInt)
+        ensures {
+            (other.now ≢ pos 0) × (result.0 ≡ specs.int.div_euclid self.now other.now)
+            × (result.1 ≡ specs.int.rem_euclid self.now other.now)
+        }
+        panics_only_if { other.now ≡ pos 0 }
+    {
+        let (mut quotient, mut rest) = self.magnitude.div_rem(&other.magnitude);
+        if self.is_negative && !rest.is_zero() {
+            quotient.add_digit(1);
+            rest = other.magnitude.minus(&rest);
+        }
+        (BigInt::of(self.is_negative != other.is_negative, quotient), BigInt::of(false, rest))
+    }
+
+    /// The quotient whose rest is never negative. It panics if `other` is 0.
+    pub fn div_euclid(&self, other: &BigInt) -> BigInt
+        ensures { (other.now ≢ pos 0) × (result ≡ specs.int.div_euclid self.now other.now) }
+        panics_only_if { other.now ≡ pos 0 }
+    {
+        self.div_rem_euclid(other).0
+    }
+
+    /// The rest, which is never negative. It panics if `other` is 0.
+    pub fn rem_euclid(&self, other: &BigInt) -> BigInt
+        ensures { (other.now ≢ pos 0) × (result ≡ specs.int.rem_euclid self.now other.now) }
+        panics_only_if { other.now ≡ pos 0 }
+    {
+        self.div_rem_euclid(other).1
+    }
+
+    /// Whether `self` is a multiple of `other`. Only 0 is a multiple of 0.
+    pub fn is_multiple_of(&self, other: &BigInt) -> bool
+        ensures { result ≡ eqb (specs.magnitude self.now % specs.magnitude other.now) 0 }
+    {
+        self.magnitude.is_multiple_of(&other.magnitude)
+    }
+
+    // ---- Shifts
+
+    pub(crate) fn shifted_up(&self, bits: u64) -> BigInt
+        ensures { result ≡ self.now *ℤ pos (2 ^ bits) }
+    {
+        BigInt::of(self.is_negative, self.magnitude.shifted_up(bits))
+    }
+
+    /// It rounds down.
+    pub(crate) fn shifted_down(&self, bits: u64) -> BigInt
+        ensures { result ≡ specs.int.shifted_right self.now bits }
+    {
+        if self.is_negative {
+            // `-n` is `-((n - 1) + 1)`.
+            let mut magnitude = self.magnitude.clone();
+            magnitude.subtract_digit(1);
+            magnitude = magnitude.shifted_down(bits);
+            magnitude.add_digit(1);
+            BigInt::of(true, magnitude)
+        } else {
+            BigInt::of(false, self.magnitude.shifted_down(bits))
+        }
+    }
+
+    // ---- Bits, in two's complement
+
+    /// Whether the bit that counts 2^`bit` is 1.
+    pub fn bit(&self, bit: u64) -> bool
+        ensures { result ≡ specs.has_bit self.now bit }
+    {
+        if self.is_negative { !self.bits_below().bit(bit) } else { self.magnitude.bit(bit) }
+    }
+
+    /// Makes the bit that counts 2^`bit` a 1 or a 0. No other bit changes.
+    pub fn set_bit(&mut self, bit: u64, value: bool)
+        ensures { (i : ℕ) → specs.has_bit self.new i ≡ cond (eqb i bit) value (specs.has_bit self.old i) }
+    {
+        if self.bit(bit) != value {
+            let bits = self.bits_below().xor(&BigUint::one().shifted_up(bit));
+            *self = BigInt::of_bits(self.is_negative, bits);
+        }
+    }
+
+    /// The magnitude, or that less 1 for a negative number, whose bits are then those of this turned around.
+    fn bits_below(&self) -> BigUint
+        ensures { self.now ≡ specs.of_bits (specs.ltb_ℤ self.now (pos 0)) result }
+    {
+        let mut bits = self.magnitude.clone();
+        if self.is_negative {
+            bits.subtract_digit(1);
+        }
+        bits
+    }
+
+    /// The number with these bits, or with these turned around, which is negative.
+    fn of_bits(is_turned: bool, bits: BigUint) -> BigInt
+        ensures { result ≡ specs.of_bits is_turned bits }
+    {
+        let mut magnitude = bits;
+        if is_turned {
+            magnitude.add_digit(1);
+        }
+        BigInt { is_negative: is_turned, magnitude }
+    }
+
+    pub(crate) fn and(&self, other: &BigInt) -> BigInt
+        ensures { specs.HasBoth self.now other.now result }
+    {
+        let (a, b) = (self.bits_below(), other.bits_below());
+        match (self.is_negative, other.is_negative) {
+            (false, false) => BigInt::of_bits(false, a.and(&b)),
+            (false, true) => BigInt::of_bits(false, a.without(&b)),
+            (true, false) => BigInt::of_bits(false, b.without(&a)),
+            (true, true) => BigInt::of_bits(true, a.or(&b)),
+        }
+    }
+
+    pub(crate) fn or(&self, other: &BigInt) -> BigInt
+        ensures { specs.HasEither self.now other.now result }
+    {
+        let (a, b) = (self.bits_below(), other.bits_below());
+        match (self.is_negative, other.is_negative) {
+            (false, false) => BigInt::of_bits(false, a.or(&b)),
+            (false, true) => BigInt::of_bits(true, b.without(&a)),
+            (true, false) => BigInt::of_bits(true, a.without(&b)),
+            (true, true) => BigInt::of_bits(true, a.and(&b)),
+        }
+    }
+
+    pub(crate) fn xor(&self, other: &BigInt) -> BigInt
+        ensures { specs.HasOneOf self.now other.now result }
+    {
+        let bits = self.bits_below().xor(&other.bits_below());
+        BigInt::of_bits(self.is_negative != other.is_negative, bits)
+    }
+
+    pub(crate) fn and_number(&mut self, other: &BigInt)
+        ensures { specs.HasBoth self.old other.now self.new }
+    {
+        *self = self.and(other);
+    }
+
+    pub(crate) fn or_number(&mut self, other: &BigInt)
+        ensures { specs.HasEither self.old other.now self.new }
+    {
+        *self = self.or(other);
+    }
+
+    pub(crate) fn xor_number(&mut self, other: &BigInt)
+        ensures { specs.HasOneOf self.old other.now self.new }
+    {
+        *self = self.xor(other);
+    }
+
+    // ---- Powers
+
+    /// `self` to the power of `exponent`. 0 to the power of 0 is 1.
+    pub fn pow(&self, exponent: u32) -> BigInt
+        ensures { result ≡ specs.int.power self.now exponent }
+    {
+        BigInt::of(self.is_negative && exponent % 2 == 1, self.magnitude.pow(exponent))
+    }
+
+    /// `self` to the power of `exponent`, modulo `modulus`. It has the sign of the modulus, as after `mod_floor`. It
+    /// panics if the exponent is negative or the modulus is 0.
+    pub fn modpow(&self, exponent: &BigInt, modulus: &BigInt) -> BigInt
+        ensures {
+            (pos 0 ≤ℤ exponent.now) × (modulus.now ≢ pos 0)
+            × (result ≡ specs.mod_floor (specs.int.power self.now (specs.magnitude exponent.now)) modulus.now)
+        }
+        panics_only_if { (exponent.now <ℤ pos 0) ⊎ (modulus.now ≡ pos 0) }
+    {
+        assert!(!exponent.is_negative, "negative exponentiation is not supported!");
+        assert!(!modulus.is_zero(), "attempt to calculate with zero modulus!");
+        let power = self.magnitude.modpow(&exponent.magnitude, &modulus.magnitude);
+        let is_negative = self.is_negative && exponent.is_odd();
+        BigInt::of(is_negative, power).mod_floor(modulus)
+    }
+
+    /// The number whose product with `self` is 1 modulo `modulus`, from 0 to the modulus, which it never is. There is
+    /// none if the two have a common divisor other than 1. It panics if the modulus is 0.
+    pub fn modinv(&self, modulus: &BigInt) -> Option<BigInt>
+        ensures {
+            (modulus.now ≢ pos 0)
+            × elim result [
+                Some it ↦
+                  (specs.mod_floor it modulus.now ≡ it)
+                  × (specs.mod_floor (self.now *ℤ it) modulus.now ≡ specs.mod_floor (pos 1) modulus.now)
+              | None ↦ specs.gcd (specs.magnitude self.now) (specs.magnitude modulus.now) ≢ 1
+              ]
+        }
+        panics_only_if { modulus.now ≡ pos 0 }
+    {
+        match self.magnitude.modinv(&modulus.magnitude) {
+            Some(inverse) => Some(BigInt::of(self.is_negative, inverse).mod_floor(modulus)),
+            None => None,
+        }
+    }
+
+    /// The largest number whose square is at most `self`. It panics if `self` is negative.
+    pub fn sqrt(&self) -> BigInt
+        ensures { specs.int.IsRoot self.now result }
+        panics_only_if { self.now <ℤ pos 0 }
+    {
+        assert!(!self.is_negative, "square root is imaginary");
+        BigInt::of(false, self.magnitude.sqrt())
+    }
+
+    /// The greatest common divisor, which is never negative. That of 0 and a number is its magnitude.
+    pub fn gcd(&self, other: &BigInt) -> BigInt
+        ensures { result ≡ pos (specs.gcd (specs.magnitude self.now) (specs.magnitude other.now)) }
+    {
+        BigInt::of(false, self.magnitude.gcd(&other.magnitude))
+    }
+
+    /// The least common multiple, which is never negative. It is 0 if either is.
+    pub fn lcm(&self, other: &BigInt) -> BigInt
+        ensures { result ≡ pos (specs.lcm (specs.magnitude self.now) (specs.magnitude other.now)) }
+    {
+        BigInt::of(false, self.magnitude.lcm(&other.magnitude))
+    }
+}
